@@ -30,7 +30,6 @@ const create = async (institutionId, data) => {
   });
 };
 
-// Nova Função: Criação em Massa
 const createBulk = async (institutionId, data) => {
   const { name, grades } = data;
   

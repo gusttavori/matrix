@@ -6,7 +6,7 @@ import Button from '../../components/Button';
 import Card from '../../components/Card';
 import Input from '../../components/Input';
 import Loading from '../../components/Loading';
-import { AlertTriangle, Building, BookOpen, Calendar, Lock, Unlock } from 'lucide-react';
+import { AlertTriangle, Building, BookOpen, Calendar, Lock, Unlock, Save, Settings } from 'lucide-react';
 
 export default function SettingsPage() {
   const { institution, user, fetchInstitutionData } = useAuth();
@@ -97,7 +97,6 @@ export default function SettingsPage() {
     try {
       await api.put('/api/institutions/academic-settings', academicData);
       success('Regras acadêmicas atualizadas com sucesso.');
-      // Atualiza a lista de períodos após gerar os novos
       const res = await api.get('/api/institutions/academic-periods');
       if (res.data?.data) setPeriods(res.data.data);
     } catch (err) {
@@ -122,67 +121,71 @@ export default function SettingsPage() {
     }
   };
 
-  if (!institution) return <Loading />;
+  if (!institution) return <Loading text="Carregando configurações..." />;
+
+  const TabButton = ({ id, icon: Icon, label }) => (
+    <button 
+      onClick={() => setActiveTab(id)}
+      style={{ 
+        display: 'flex', alignItems: 'center', gap: '0.5rem', 
+        padding: '0.75rem 1.25rem', border: 'none', background: 'none', 
+        borderBottom: activeTab === id ? '2px solid var(--primary-600)' : '2px solid transparent', 
+        color: activeTab === id ? 'var(--primary-700)' : 'var(--text-secondary)', 
+        fontWeight: activeTab === id ? '600' : '500', 
+        cursor: 'pointer', transition: 'all 0.2s', fontSize: '0.95rem'
+      }}
+    >
+      <Icon size={18} /> {label}
+    </button>
+  );
 
   return (
-    <div>
-      <div className="page-header">
-        <div>
-          <h1 className="page-header__title">Configurações</h1>
-          <p className="page-header__subtitle">Gerencie os dados e regras da sua instituição</p>
+    <div style={{ paddingBottom: '2rem' }}>
+      <div className="page-header" style={{ marginBottom: '2rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{ backgroundColor: 'var(--primary-100)', padding: '1rem', borderRadius: 'var(--radius-lg)' }}>
+            <Settings size={28} color="var(--primary-600)" />
+          </div>
+          <div>
+            <h1 className="page-header__title">Configurações Gerais</h1>
+            <p className="page-header__subtitle">Gerencie os dados e regras operacionais da sua instituição</p>
+          </div>
         </div>
       </div>
 
-      <div style={{ maxWidth: '800px' }}>
+      <div style={{ maxWidth: '900px' }}>
         {!isAdmin && (
-          <div style={{ padding: '1rem', backgroundColor: 'var(--warning-50)', color: 'var(--warning-800)', borderRadius: 'var(--radius-md)', marginBottom: '1.5rem', display: 'flex', gap: '0.75rem', alignItems: 'center', fontWeight: '500' }}>
-            <AlertTriangle size={24} />
+          <div style={{ padding: '1.25rem', backgroundColor: '#fffbeb', borderLeft: '4px solid #f59e0b', color: '#92400e', borderRadius: '0 var(--radius-md) var(--radius-md) 0', marginBottom: '2rem', display: 'flex', gap: '1rem', alignItems: 'flex-start', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
+            <AlertTriangle size={24} style={{ marginTop: '2px', flexShrink: 0 }} />
             <div>
-              <strong>Acesso Restrito:</strong> Seu perfil permite apenas visualização.
+              <h4 style={{ margin: '0 0 0.25rem 0', fontWeight: 'bold' }}>Acesso Restrito</h4>
+              <p style={{ margin: 0, fontSize: '0.875rem' }}>Seu perfil de usuário permite apenas a visualização destas configurações. Para alterá-las, contate o administrador do sistema.</p>
             </div>
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
-          <button 
-            onClick={() => setActiveTab('institution')}
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem', border: 'none', background: 'none', borderBottom: activeTab === 'institution' ? '2px solid var(--primary-600)' : '2px solid transparent', color: activeTab === 'institution' ? 'var(--primary-700)' : 'var(--text-secondary)', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
-          >
-            <Building size={18} /> Dados da Instituição
-          </button>
-          
-          {isAdmin && (
-            <button 
-              onClick={() => setActiveTab('academic')}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem', border: 'none', background: 'none', borderBottom: activeTab === 'academic' ? '2px solid var(--primary-600)' : '2px solid transparent', color: activeTab === 'academic' ? 'var(--primary-700)' : 'var(--text-secondary)', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
-            >
-              <BookOpen size={18} /> Regras Acadêmicas
-            </button>
-          )}
-
-          {isAdmin && (
-            <button 
-              onClick={() => setActiveTab('periods')}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 1rem', border: 'none', background: 'none', borderBottom: activeTab === 'periods' ? '2px solid var(--primary-600)' : '2px solid transparent', color: activeTab === 'periods' ? 'var(--primary-700)' : 'var(--text-secondary)', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s' }}
-            >
-              <Calendar size={18} /> Períodos Letivos
-            </button>
-          )}
+        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '2rem', borderBottom: '1px solid var(--border-color)', overflowX: 'auto' }}>
+          <TabButton id="institution" icon={Building} label="Dados da Instituição" />
+          {isAdmin && <TabButton id="academic" icon={BookOpen} label="Regras Acadêmicas" />}
+          {isAdmin && <TabButton id="periods" icon={Calendar} label="Períodos Letivos" />}
         </div>
 
         {activeTab === 'institution' && (
-          <Card>
-            <form onSubmit={handleInstitutionSubmit} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+          <Card title="Informações de Cadastro">
+            <form onSubmit={handleInstitutionSubmit} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
               <div style={{ gridColumn: '1 / -1' }}><Input id="name" label="Razão Social" value={formData.name} onChange={handleChange} required disabled={!isAdmin} /></div>
               <div style={{ gridColumn: '1 / -1' }}><Input id="tradeName" label="Nome Fantasia" value={formData.tradeName} onChange={handleChange} required disabled={!isAdmin} /></div>
-              <Input id="phone" label="Telefone" value={formData.phone} onChange={handleChange} disabled={!isAdmin} />
-              <Input id="state" label="Estado (UF)" value={formData.state} onChange={handleChange} maxLength={2} disabled={!isAdmin} />
-              <div style={{ gridColumn: '1 / -1' }}><Input id="city" label="Cidade" value={formData.city} onChange={handleChange} disabled={!isAdmin} /></div>
-              <div style={{ gridColumn: '1 / -1' }}><Input id="address" label="Endereço Completo" value={formData.address} onChange={handleChange} disabled={!isAdmin} /></div>
+              
+              <div style={{ gridColumn: '1 / -1', height: '1px', backgroundColor: 'var(--gray-200)', margin: '1rem 0' }}></div>
+              
+              <Input id="phone" label="Telefone de Contato" value={formData.phone} onChange={handleChange} placeholder="(00) 00000-0000" disabled={!isAdmin} />
+              <div style={{ gridColumn: '1 / -1' }}><Input id="address" label="Endereço Completo" value={formData.address} onChange={handleChange} placeholder="Rua, Número, Bairro" disabled={!isAdmin} /></div>
+              <Input id="city" label="Cidade" value={formData.city} onChange={handleChange} placeholder="Ex: Vitória da Conquista" disabled={!isAdmin} />
+              <Input id="state" label="Estado (UF)" value={formData.state} onChange={handleChange} placeholder="Ex: BA" maxLength={2} disabled={!isAdmin} />
               
               {isAdmin && (
                 <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
-                  <Button type="submit" loading={loading}>Salvar Alterações</Button>
+                  <Button type="submit" loading={loading} icon={Save}>Salvar Alterações</Button>
                 </div>
               )}
             </form>
@@ -192,50 +195,88 @@ export default function SettingsPage() {
         {activeTab === 'academic' && isAdmin && (
           <Card title="Parâmetros de Avaliação (Ano Letivo Atual)">
             <form onSubmit={handleAcademicSubmit} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
-              <Input id="minAverage" type="number" step="0.1" label="Média Mínima para Aprovação" value={academicData.minAverage} onChange={handleAcademicChange} required />
-              <Input id="minAttendance" type="number" label="Frequência Mínima Exigida (%)" value={academicData.minAttendance} onChange={handleAcademicChange} required />
-              <Input id="pointsPerPeriod" type="number" label="Total de Pontos por Unidade/Período" value={academicData.pointsPerPeriod} onChange={handleAcademicChange} required />
-              <Input id="unitsCount" type="number" min="1" max="6" label="Quantidade de Unidades / Períodos no Ano" value={academicData.unitsCount} onChange={handleAcademicChange} required />
+              <div>
+                <Input id="minAverage" type="number" step="0.1" label="Média Mínima para Aprovação" value={academicData.minAverage} onChange={handleAcademicChange} required />
+                <span style={{ fontSize: '0.75rem', color: 'var(--gray-500)', marginTop: '0.25rem', display: 'block' }}>Ex: 6.0 ou 7.0 pontos.</span>
+              </div>
+              <div>
+                <Input id="minAttendance" type="number" label="Frequência Mínima Exigida (%)" value={academicData.minAttendance} onChange={handleAcademicChange} required />
+                <span style={{ fontSize: '0.75rem', color: 'var(--gray-500)', marginTop: '0.25rem', display: 'block' }}>Percentual exigido para não reprovar por faltas (LDB exige 75%).</span>
+              </div>
               
-              <div style={{ gridColumn: '1 / -1', padding: '1rem', backgroundColor: 'var(--primary-50)', borderRadius: 'var(--radius-md)', fontSize: '0.875rem', color: 'var(--primary-800)' }}>
-                <strong>Atenção:</strong> Alterar a média ou a distribuição de pontos no meio do ano letivo recalculará automaticamente a situação de todos os alunos.
+              <div style={{ gridColumn: '1 / -1', height: '1px', backgroundColor: 'var(--gray-200)', margin: '0.5rem 0' }}></div>
+              
+              <div>
+                <Input id="unitsCount" type="number" min="1" max="6" label="Quantidade de Unidades no Ano" value={academicData.unitsCount} onChange={handleAcademicChange} required />
+                <span style={{ fontSize: '0.75rem', color: 'var(--gray-500)', marginTop: '0.25rem', display: 'block' }}>Ex: 4 para Bimestres, 3 para Trimestres.</span>
+              </div>
+              <div>
+                <Input id="pointsPerPeriod" type="number" label="Total de Pontos por Unidade" value={academicData.pointsPerPeriod} onChange={handleAcademicChange} required />
+                <span style={{ fontSize: '0.75rem', color: 'var(--gray-500)', marginTop: '0.25rem', display: 'block' }}>Total de pontos que o aluno pode alcançar em uma unidade.</span>
+              </div>
+              
+              <div style={{ gridColumn: '1 / -1', padding: '1rem', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 'var(--radius-md)', display: 'flex', gap: '0.75rem', marginTop: '1rem' }}>
+                <AlertTriangle size={20} color="#2563eb" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <div>
+                  <h4 style={{ margin: '0 0 0.25rem 0', fontSize: '0.875rem', color: '#1e40af', fontWeight: 'bold' }}>Atenção à Mudança de Regras</h4>
+                  <p style={{ margin: 0, fontSize: '0.875rem', color: '#1e3a8a' }}>Alterar a média ou a distribuição de pontos no meio do ano letivo recalculará automaticamente a situação de todos os alunos já avaliados.</p>
+                </div>
               </div>
 
-              <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
-                <Button type="submit" loading={loading}>Atualizar Regras</Button>
+              <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
+                <Button type="submit" loading={loading} icon={Save}>Atualizar Matriz de Regras</Button>
               </div>
             </form>
           </Card>
         )}
 
         {activeTab === 'periods' && isAdmin && (
-          <Card title="Gerenciamento de Períodos Letivos">
+          <Card title="Controle de Lançamentos (Períodos Letivos)">
+            <p style={{ fontSize: '0.875rem', color: 'var(--gray-500)', marginBottom: '1.5rem' }}>
+              Feche um período letivo para impedir que professores alterem notas e faltas retroativas após o conselho de classe.
+            </p>
+            
             {periods.length === 0 ? (
-              <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-                Nenhum período gerado. Por favor, atualize as "Regras Acadêmicas" primeiro.
+              <div style={{ padding: '3rem 1rem', textAlign: 'center', backgroundColor: 'var(--gray-50)', borderRadius: 'var(--radius-md)', border: '1px dashed var(--gray-300)' }}>
+                <Calendar size={32} color="var(--gray-400)" style={{ marginBottom: '1rem' }} />
+                <h4 style={{ margin: '0 0 0.5rem 0', color: 'var(--gray-700)' }}>Nenhum período gerado</h4>
+                <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--gray-500)' }}>Por favor, atualize as "Regras Acadêmicas" primeiro para gerar os bimestres/trimestres.</p>
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                {periods.map(period => (
+              <div style={{ display: 'grid', gap: '1rem' }}>
+                {periods.map((period, index) => (
                   <div key={period.id} style={{ 
                     display: 'flex', justifyContent: 'space-between', alignItems: 'center', 
-                    padding: '1rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)',
-                    backgroundColor: period.isClosed ? 'var(--bg-color-alt)' : 'white'
+                    padding: '1.25rem', border: '1px solid', borderColor: period.isClosed ? 'var(--gray-200)' : 'var(--primary-200)', 
+                    borderRadius: 'var(--radius-lg)', backgroundColor: period.isClosed ? '#f8fafc' : '#ffffff',
+                    boxShadow: period.isClosed ? 'none' : '0 2px 4px rgba(59, 130, 246, 0.05)'
                   }}>
-                    <div>
-                      <h4 style={{ margin: '0 0 0.25rem 0', fontWeight: 'bold' }}>{period.name}</h4>
-                      <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                        Status: <strong style={{ color: period.isClosed ? 'var(--danger-600)' : 'var(--success-600)' }}>
-                          {period.isClosed ? 'Fechado' : 'Aberto'}
-                        </strong>
-                      </p>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                      <div style={{ 
+                        width: '40px', height: '40px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        backgroundColor: period.isClosed ? 'var(--gray-100)' : 'var(--primary-100)',
+                        color: period.isClosed ? 'var(--gray-500)' : 'var(--primary-700)',
+                        fontWeight: 'bold'
+                      }}>
+                        {index + 1}º
+                      </div>
+                      <div>
+                        <h4 style={{ margin: '0 0 0.25rem 0', fontWeight: 'bold', color: period.isClosed ? 'var(--gray-600)' : 'var(--gray-900)' }}>{period.name}</h4>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: 'var(--gray-500)' }}>
+                          <span style={{ 
+                            display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', 
+                            backgroundColor: period.isClosed ? 'var(--danger-500)' : 'var(--success-500)' 
+                          }}></span>
+                          {period.isClosed ? 'Lançamentos Bloqueados' : 'Lançamentos Liberados'}
+                        </div>
+                      </div>
                     </div>
                     <Button 
-                      variant={period.isClosed ? "primary" : "danger"} 
+                      variant={period.isClosed ? "secondary" : "danger"} 
                       icon={period.isClosed ? Unlock : Lock}
                       onClick={() => togglePeriod(period.id, period.isClosed)}
                     >
-                      {period.isClosed ? "Reabrir Período" : "Fechar Período"}
+                      {period.isClosed ? "Reabrir Edição" : "Encerrar Período"}
                     </Button>
                   </div>
                 ))}

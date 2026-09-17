@@ -4,7 +4,8 @@ import { useToast } from '../../../hooks/useToast';
 import Card from '../../../components/Card';
 import Button from '../../../components/Button';
 import Input from '../../../components/Input';
-import { Save, AlertCircle, Edit, Trash2, Lock } from 'lucide-react';
+import { Save, AlertCircle, Edit, Trash2, Lock, Download } from 'lucide-react';
+import { exportLessonsListToCSV } from '../../../utils/exportToCSV';
 import Loading from '../../../components/Loading';
 
 export default function LessonTab({ classId, subjectId, periodId }) {
@@ -16,7 +17,8 @@ export default function LessonTab({ classId, subjectId, periodId }) {
   const [editingLesson, setEditingLesson] = useState(null);
   const [isLocked, setIsLocked] = useState(false);
   
-  const initialForm = { title: '', description: '', date: new Date().toISOString().split('T')[0], notes: '' };
+  // Adicionado campo 'status' no estado inicial do formulário
+  const initialForm = { title: '', description: '', date: new Date().toISOString().split('T')[0], notes: '', status: 'REALIZADA' };
   const [form, setForm] = useState(initialForm);
 
   useEffect(() => {
@@ -26,7 +28,6 @@ export default function LessonTab({ classId, subjectId, periodId }) {
       if (lessons.length === 0) setLoading(true); 
       
       try {
-        // 1. Verifica se o período está bloqueado (Fechado pela secretaria ou Diário Entregue)
         const statusRes = await api.get(`/api/teacher-reports/closing-status/${classId}/${subjectId}/${periodId}`);
         const statusData = statusRes.data.data;
         
@@ -34,7 +35,6 @@ export default function LessonTab({ classId, subjectId, periodId }) {
           setIsLocked(statusData.period.isClosed || statusData.isSubmitted);
         }
 
-        // 2. Busca as aulas
         const lessonsRes = await api.get(`/api/lessons/${classId}/${subjectId}?periodId=${periodId}`);
         if (isMounted) {
           setLessons(lessonsRes.data.data);
@@ -47,7 +47,6 @@ export default function LessonTab({ classId, subjectId, periodId }) {
     };
 
     if (periodId) fetchData();
-
     return () => { isMounted = false; };
   }, [classId, subjectId, periodId]);
 
@@ -57,14 +56,24 @@ export default function LessonTab({ classId, subjectId, periodId }) {
 
     setSaving(true);
     try {
+      // Montagem limpa do payload para enviar ao backend
       const payload = {
-        ...form,
+        title: form.title,
+        description: form.description,
+        date: form.date,
+        notes: form.notes,
+        status: form.status, // Envia a situação escolhida para o backend
         classId: parseInt(classId),
         subjectId: parseInt(subjectId),
         periodId: parseInt(periodId)
       };
 
-      await api.post('/api/lessons', payload);
+      if (editingLesson) {
+        await api.put(`/api/lessons/${editingLesson}`, payload);
+      } else {
+        await api.post('/api/lessons', payload);
+      }
+      
       success('Aula salva com sucesso!');
       
       setForm(initialForm);
@@ -101,21 +110,30 @@ export default function LessonTab({ classId, subjectId, periodId }) {
       title: lesson.title || '',
       description: lesson.description || '',
       date: new Date(lesson.date).toISOString().split('T')[0],
-      notes: lesson.notes || ''
+      notes: lesson.notes || '',
+      status: lesson.status || 'REALIZADA' // Puxa o status caso exista
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  // NOVA LÓGICA DE STATUS MAIS FLEXÍVEL
   const getLessonStatus = (lesson) => {
+    // 1. Se o banco de dados já retornar a opção explícita do professor
+    if (lesson.status === 'PENDENTE') return { label: 'Pendente', color: 'var(--warning-700)', bg: 'var(--warning-100)' };
+    if (lesson.status === 'REALIZADA') return { label: 'Lecionada', color: 'var(--success-700)', bg: 'var(--success-100)' };
+
+    // 2. Fallback automático (Caso o backend ainda não salve o campo 'status')
     const today = new Date().toISOString().split('T')[0];
     const lessonDate = new Date(lesson.date).toISOString().split('T')[0];
     
-    if (lessonDate > today) return { label: 'Futura', color: 'var(--gray-500)', bg: 'var(--gray-100)' };
+    // Se a data da aula está no futuro, é Agendada
+    if (lessonDate > today) return { label: 'Agendada (Futura)', color: 'var(--primary-700)', bg: 'var(--primary-100)' };
     
-    const hasAttendance = lesson.attendances && lesson.attendances.length > 0;
+    // Se está no passado ou hoje, mas não tem conteúdo nenhum salvo, é pendente
     const hasContent = lesson.title && lesson.title.trim().length > 0;
-
-    if (!hasAttendance || !hasContent) return { label: 'Pendente', color: 'var(--warning-700)', bg: 'var(--warning-100)' };
+    if (!hasContent) return { label: 'Pendente', color: 'var(--warning-700)', bg: 'var(--warning-100)' };
+    
+    // Se está no passado/hoje e tem título, consideramos Lecionada (independente de ter feito chamada ou não)
     return { label: 'Lecionada', color: 'var(--success-700)', bg: 'var(--success-100)' };
   };
 
@@ -141,32 +159,42 @@ export default function LessonTab({ classId, subjectId, periodId }) {
         )}
         
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', opacity: isLocked ? 0.6 : 1 }}>
+          
+          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+            <div style={{ flex: 1, minWidth: '150px' }}>
+              <Input 
+                label="Data da Aula" type="date" value={form.date} 
+                onChange={e => setForm({...form, date: e.target.value})} 
+                required disabled={isLocked || saving}
+              />
+            </div>
+            
+            {/* NOVO CAMPO DE ESCOLHA MANUAL DA SITUAÇÃO */}
+            <div className="form-group" style={{ flex: 1, minWidth: '150px' }}>
+              <label className="form-group__label">Situação da Aula</label>
+              <select 
+                className="select" 
+                value={form.status} 
+                onChange={e => setForm({...form, status: e.target.value})} 
+                disabled={isLocked || saving}
+              >
+                <option value="REALIZADA">Lecionada / Realizada</option>
+                <option value="PENDENTE">Pendente / A Lecionar</option>
+              </select>
+            </div>
+          </div>
+
           <Input 
-            label="Data da Aula" 
-            type="date" 
-            value={form.date} 
-            onChange={e => setForm({...form, date: e.target.value})} 
-            required 
-            disabled={isLocked || saving}
-          />
-          <Input 
-            label="Tema/Título" 
-            value={form.title} 
+            label="Tema/Título" value={form.title} 
             onChange={e => setForm({...form, title: e.target.value})} 
-            required 
-            placeholder="Ex: Equações do 1º Grau"
-            disabled={isLocked || saving}
+            required placeholder="Ex: Equações do 1º Grau" disabled={isLocked || saving}
           />
           <div className="form-group">
             <label className="form-group__label">Conteúdo Ministrado / Descrição</label>
             <textarea 
-              className="input" 
-              rows="4" 
-              style={{ height: 'auto', resize: 'vertical' }}
-              value={form.description} 
-              onChange={e => setForm({...form, description: e.target.value})} 
-              placeholder="Detalhe o que foi ensinado nesta aula..."
-              disabled={isLocked || saving}
+              className="input" rows="4" style={{ height: 'auto', resize: 'vertical' }}
+              value={form.description} onChange={e => setForm({...form, description: e.target.value})} 
+              placeholder="Detalhe o que foi ensinado nesta aula..." disabled={isLocked || saving}
             />
           </div>
           <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem', flexWrap: 'wrap' }}>
@@ -187,6 +215,13 @@ export default function LessonTab({ classId, subjectId, periodId }) {
           <Loading text="Carregando aulas..." />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.5rem' }}>
+               <Button variant="secondary" icon={Download} onClick={() => exportLessonsListToCSV(lessons)} disabled={lessons.length === 0}>
+                 Exportar Cronograma (CSV)
+               </Button>
+            </div>
+
             {lessons.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
                 <p>Nenhuma aula registrada neste período.</p>
@@ -196,45 +231,33 @@ export default function LessonTab({ classId, subjectId, periodId }) {
                 const status = getLessonStatus(lesson);
                 return (
                   <div key={lesson.id} style={{ 
-                    border: '1px solid var(--border-color)', 
-                    padding: '1rem', 
-                    borderRadius: 'var(--radius-md)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.5rem',
-                    backgroundColor: !lesson.title ? 'var(--warning-50)' : 'transparent',
-                    opacity: isLocked ? 0.8 : 1
+                    border: '1px solid var(--border-color)', padding: '1rem', borderRadius: 'var(--radius-md)', display: 'flex', flexDirection: 'column', gap: '0.5rem',
+                    backgroundColor: status.label === 'Pendente' ? 'var(--warning-50)' : 'transparent', opacity: isLocked ? 0.8 : 1
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
                       <div>
-                        <h4 style={{ fontWeight: 'bold', fontSize: '1.1rem', color: !lesson.title ? 'var(--warning-700)' : 'inherit' }}>
-                          {lesson.title || 'Aula pendente de registro'}
+                        <h4 style={{ fontWeight: 'bold', fontSize: '1.1rem', color: status.label === 'Pendente' ? 'var(--warning-700)' : 'inherit' }}>
+                          {lesson.title || 'Aula sem título'}
                         </h4>
                         <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem', alignItems: 'center', flexWrap: 'wrap' }}>
                           <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
                             {new Date(lesson.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
                           </span>
                           <span style={{ 
-                            fontSize: '0.75rem', 
-                            padding: '0.125rem 0.5rem', 
-                            borderRadius: '999px',
-                            backgroundColor: status.bg,
-                            color: status.color,
-                            fontWeight: '600'
+                            fontSize: '0.75rem', padding: '0.125rem 0.5rem', borderRadius: '999px',
+                            backgroundColor: status.bg, color: status.color, fontWeight: '600'
                           }}>
                             {status.label}
                           </span>
                         </div>
                       </div>
                       
-                      {/* Oculta as opções de edição se estiver travado */}
                       {!isLocked && (
                         <div style={{ display: 'flex', gap: '0.5rem' }}>
                           <Button variant="ghost" icon={Edit} onClick={() => editLesson(lesson)} size="sm" />
                           <Button variant="ghost" icon={Trash2} onClick={() => handleDelete(lesson.id)} size="sm" style={{ color: 'var(--danger-600)' }} />
                         </div>
                       )}
-
                     </div>
                     {lesson.description && (
                       <p className="text-secondary" style={{ fontSize: '0.875rem', marginTop: '0.5rem' }}>

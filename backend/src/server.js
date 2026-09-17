@@ -65,7 +65,11 @@ const lessonRoutes = require('./routes/lessonRoutes');
 const closingRoutes = require('./routes/closingRoutes');
 const teacherReportRoutes = require('./routes/teacherReportRoutes');
 const studentPanelRoutes = require('./routes/studentPanelRoutes');
-const networkRoutes = require('./routes/networkRoutes'); // Nova rota da Secretaria
+const networkRoutes = require('./routes/networkRoutes');
+const managerRoutes = require('./routes/managerRoutes');
+const secretaryRoutes = require('./routes/secretaryRoutes');
+const pdfRoutes = require('./routes/pdfRoutes');
+const financeRoutes = require('./routes/financeRoutes'); // <-- Nova Rota Financeira
 
 // ==========================================
 // APLICAÇÃO DAS ROTAS
@@ -87,7 +91,11 @@ app.use('/api/lessons', lessonRoutes);
 app.use('/api/closing', closingRoutes);
 app.use('/api/teacher-reports', teacherReportRoutes);
 app.use('/api/student-panel', studentPanelRoutes);
-app.use('/api/network', networkRoutes); // Novo endpoint B2G
+app.use('/api/network', networkRoutes);
+app.use('/api/manager', managerRoutes);
+app.use('/api/secretaries', secretaryRoutes);
+app.use('/api/reports', pdfRoutes);
+app.use('/api/finance', financeRoutes); // <-- Aplicação do Módulo Financeiro
 
 // Middleware de erro global
 app.use(errorHandler);

@@ -1,17 +1,20 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import api from '../../services/api';
+import { useToast } from '../../hooks/useToast';
 import Card from '../../components/Card';
 import Loading from '../../components/Loading';
 import Badge from '../../components/Badge';
-import { Printer } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import Button from '../../components/Button';
 
 export default function ReportCardPage() {
-  const { user, institution } = useAuth();
+  const { user } = useAuth();
+  const { success, error } = useToast();
   const [reportCard, setReportCard] = useState([]);
   const [loading, setLoading] = useState(true);
   const [studentData, setStudentData] = useState(null);
+  const [isDownloading, setIsDownloading] = useState(false);
 
   useEffect(() => {
     async function loadData() {
@@ -31,96 +34,78 @@ export default function ReportCardPage() {
     loadData();
   }, []);
 
-  if (loading) return <Loading text="Gerando boletim..." />;
+  if (loading) return <Loading text="Carregando notas..." />;
 
   const calculateFinalGrade = (grades) => {
     const sum = (grades['1B'] || 0) + (grades['2B'] || 0) + (grades['3B'] || 0) + (grades['4B'] || 0);
     return (sum / 4).toFixed(1);
   };
 
-  const handlePrint = () => {
-    window.print();
+  // NOVA FUNÇÃO: Chama a rota do Backend e faz o download do arquivo gerado pelo PDFKit
+  const handleDownloadPDF = async () => {
+    if (!studentData?.id) return error("Dados do aluno não encontrados.");
+    
+    setIsDownloading(true);
+    try {
+      const response = await api.get(`/api/reports/student/${studentData.id}/pdf`, {
+        responseType: 'blob' // Crucial para arquivos binários (PDF)
+      });
+      
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `Boletim_${studentData.name.replace(/\s+/g, '_')}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.parentNode.removeChild(link);
+      
+      success("Download do boletim iniciado!");
+    } catch (err) {
+      error("Erro ao gerar o PDF oficial.");
+      console.error(err);
+    } finally {
+      setIsDownloading(false);
+    }
   };
 
   return (
-    <div className="print-container" style={{ minWidth: 0, width: '100%' }}>
-      {/* 
-        TRAVAS ABSOLUTAS DE RESPONSIVIDADE E IMPRESSÃO
-        O min-width: 0 impede que o flexbox estique a página inteira no celular.
-      */}
-      <style>{`
-        .app-layout__main, .app-layout__content {
-          min-width: 0 !important; 
-          max-width: 100vw !important;
-        }
-        
-        @media screen {
-          .print-only, .print-only-flex { display: none !important; }
-        }
-        
-        @media print {
-          .no-print { display: none !important; }
-          .print-only { display: block !important; }
-          .print-only-flex { display: flex !important; }
-          .card { border: none !important; box-shadow: none !important; padding: 0 !important; }
-          .table-responsive { overflow: visible !important; }
-        }
-
-        /* Estilização suave da barra de rolagem da tabela no desktop */
-        .table-responsive::-webkit-scrollbar { height: 6px; }
-        .table-responsive::-webkit-scrollbar-thumb { background: var(--primary-300); border-radius: 4px; }
-      `}</style>
-
-      {/* Cabeçalho responsivo para a tela */}
-      <div className="page-header no-print">
+    <div style={{ minWidth: 0, width: '100%', paddingBottom: '2rem' }}>
+      
+      <div className="page-header" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
         <div>
           <h1 className="page-header__title">Boletim Escolar</h1>
           <p className="page-header__subtitle">Desempenho Acadêmico - {new Date().getFullYear()}</p>
         </div>
-        <div className="page-header__actions">
-          <Button icon={Printer} onClick={handlePrint}>Imprimir</Button>
+        <div>
+          {/* Botão trocado de "window.print()" para acionar o download do Back-end */}
+          <Button 
+            icon={Download} 
+            onClick={handleDownloadPDF} 
+            loading={isDownloading}
+          >
+            {isDownloading ? 'Gerando PDF...' : 'Baixar Boletim Oficial (PDF)'}
+          </Button>
         </div>
       </div>
 
       <Card>
-        {/* Cabeçalho exclusivo para o Papel/PDF */}
-        <div className="print-only" style={{ marginBottom: '2rem', textAlign: 'center', borderBottom: '2px solid #000', paddingBottom: '1rem' }}>
-          <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{institution?.tradeName || institution?.name}</h2>
-          <h3 style={{ fontSize: '1.25rem', marginTop: '0.5rem' }}>Boletim Escolar - {new Date().getFullYear()}</h3>
-          
-          <div className="print-only-flex" style={{ justifyContent: 'space-between', marginTop: '1.5rem', textAlign: 'left' }}>
-            <div>
-              <p><strong>Aluno:</strong> {studentData?.name}</p>
-              <p><strong>Matrícula:</strong> {studentData?.enrollment}</p>
-            </div>
-            <div>
-              <p><strong>Turma:</strong> {studentData?.class.name} ({studentData?.class.grade})</p>
-              <p><strong>Turno:</strong> {studentData?.shift}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* 
-          CONTAINER DA TABELA
-          É ele quem cria o scroll no mobile enquanto o restante da página fica normal.
-        */}
-        <div className="table-responsive" style={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '0.5rem' }}>
+        <div style={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '0.5rem' }}>
           <table className="table print-table" style={{ width: '100%', minWidth: '750px' }}>
             <thead>
               <tr>
-                <th rowSpan="2" style={{ verticalAlign: 'middle', backgroundColor: 'var(--bg-secondary)' }}>Disciplina</th>
-                <th colSpan="4" style={{ textAlign: 'center', borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)' }}>Notas Bimestrais</th>
-                <th rowSpan="2" style={{ verticalAlign: 'middle', textAlign: 'center', backgroundColor: 'var(--bg-secondary)' }}>Média Final</th>
-                <th colSpan="3" style={{ textAlign: 'center', borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--bg-secondary)' }}>Frequência</th>
+                <th rowSpan="2" style={{ verticalAlign: 'middle', backgroundColor: 'var(--gray-50)' }}>Disciplina</th>
+                <th colSpan="4" style={{ textAlign: 'center', borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--gray-50)' }}>Notas Bimestrais</th>
+                <th rowSpan="2" style={{ verticalAlign: 'middle', textAlign: 'center', backgroundColor: 'var(--gray-50)' }}>Média Final</th>
+                <th colSpan="3" style={{ textAlign: 'center', borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--gray-50)' }}>Frequência</th>
               </tr>
               <tr>
-                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--bg-secondary)' }}>1º Bim</th>
-                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--bg-secondary)' }}>2º Bim</th>
-                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--bg-secondary)' }}>3º Bim</th>
-                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--bg-secondary)' }}>4º Bim</th>
-                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--bg-secondary)' }}>Aulas</th>
-                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--bg-secondary)' }}>Faltas</th>
-                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--bg-secondary)' }}>% Freq</th>
+                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--gray-50)' }}>1º Bim</th>
+                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--gray-50)' }}>2º Bim</th>
+                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--gray-50)' }}>3º Bim</th>
+                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--gray-50)' }}>4º Bim</th>
+                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--gray-50)' }}>Aulas</th>
+                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--gray-50)' }}>Faltas</th>
+                <th style={{ textAlign: 'center', fontSize: '0.875rem', backgroundColor: 'var(--gray-50)' }}>% Freq</th>
               </tr>
             </thead>
             <tbody>
@@ -130,7 +115,7 @@ export default function ReportCardPage() {
                 
                 return (
                   <tr key={idx}>
-                    <td style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{item.subject}</td>
+                    <td style={{ fontWeight: '600', color: 'var(--gray-900)' }}>{item.subject}</td>
                     <td style={{ textAlign: 'center' }}>{item.grades['1B'] > 0 ? item.grades['1B'].toFixed(1) : '-'}</td>
                     <td style={{ textAlign: 'center' }}>{item.grades['2B'] > 0 ? item.grades['2B'].toFixed(1) : '-'}</td>
                     <td style={{ textAlign: 'center' }}>{item.grades['3B'] > 0 ? item.grades['3B'].toFixed(1) : '-'}</td>
@@ -141,7 +126,7 @@ export default function ReportCardPage() {
                     </td>
                     
                     <td style={{ textAlign: 'center' }}>{item.totalClasses}</td>
-                    <td style={{ textAlign: 'center', color: item.totalAbsences > 0 ? 'var(--danger-500)' : 'inherit', fontWeight: item.totalAbsences > 0 ? '600' : 'normal' }}>
+                    <td style={{ textAlign: 'center', color: item.totalAbsences > 0 ? 'var(--danger-600)' : 'inherit', fontWeight: item.totalAbsences > 0 ? '600' : 'normal' }}>
                       {item.totalAbsences}
                     </td>
                     <td style={{ textAlign: 'center' }}>
@@ -154,16 +139,6 @@ export default function ReportCardPage() {
               })}
             </tbody>
           </table>
-        </div>
-
-        {/* Rodapé exclusivo para o Papel/PDF */}
-        <div className="print-only-flex" style={{ marginTop: '4rem', justifyContent: 'space-around', textAlign: 'center' }}>
-          <div style={{ borderTop: '1px solid #000', width: '250px', paddingTop: '0.5rem' }}>
-            Assinatura do Responsável
-          </div>
-          <div style={{ borderTop: '1px solid #000', width: '250px', paddingTop: '0.5rem' }}>
-            Assinatura da Direção
-          </div>
         </div>
       </Card>
     </div>

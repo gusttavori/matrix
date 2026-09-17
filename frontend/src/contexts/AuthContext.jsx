@@ -19,7 +19,8 @@ export function AuthProvider({ children }) {
         setUser(userData);
         api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
         
-        fetchInstitutionData(userData.role);
+        // Passamos o email também para o fetchInstitutionData poder verificar se é o mestre
+        fetchInstitutionData(userData.role, userData.email);
       } catch {
         logout();
       }
@@ -28,10 +29,14 @@ export function AuthProvider({ children }) {
     setLoading(false);
   }, []);
 
-  const fetchInstitutionData = async (currentRole) => {
+  const fetchInstitutionData = async (currentRole, currentEmail) => {
     const roleToCheck = currentRole || user?.role;
+    const emailToCheck = currentEmail || user?.email;
     
-    if (roleToCheck === 'NETWORK_ADMIN') {
+    // TRAVA DE SEGURANÇA: Bloqueia a requisição 403 para o dono do SaaS e Secretários de Rede
+    if (roleToCheck === 'NETWORK_ADMIN' || emailToCheck === 'mestre@educacaomatrix.com.br') {
+      setInstitution(null);
+      setSubscription(null);
       return;
     }
 
@@ -67,7 +72,6 @@ export function AuthProvider({ children }) {
         return userData;
       }
     } catch (err) {
-      // Extrai a mensagem de erro formatada do back-end
       throw new Error(err.response?.data?.message || 'E-mail ou senha incorretos.');
     }
   }, []);

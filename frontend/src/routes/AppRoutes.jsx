@@ -9,7 +9,7 @@ import PublicLayout from '../layouts/PublicLayout';
 import AdminLayout from '../layouts/AdminLayout';
 import TeacherLayout from '../layouts/TeacherLayout';
 import StudentLayout from '../layouts/StudentLayout';
-import NetworkLayout from '../layouts/NetworkLayout'; // NOVO LAYOUT DA REDE
+import NetworkLayout from '../layouts/NetworkLayout';
 
 // Pages - Public
 import LandingPage from '../pages/LandingPage';
@@ -28,8 +28,11 @@ import TeachersPage from '../pages/admin/TeachersPage';
 import ClassesPage from '../pages/admin/ClassesPage';
 import SubjectsPage from '../pages/admin/SubjectsPage';
 import AcademicReportPage from '../pages/admin/AcademicReportPage';
+import AcademicAudit from '../pages/admin/AcademicAudit';
+import SecretariesPage from '../pages/admin/SecretariesPage';
 import SettingsPage from '../pages/admin/SettingsPage';
 import SubscriptionPage from '../pages/admin/SubscriptionPage';
+import FinancePage from '../pages/admin/FinancePage'; // <-- IMPORTADO AQUI
 
 // Pages - Teacher
 import TeacherDashboard from '../pages/teacher/TeacherDashboard';
@@ -46,7 +49,7 @@ import StudentSubjectsPage from '../pages/student/StudentSubjectsPage';
 // Pages - Network (Secretaria B2G)
 import NetworkDashboard from '../pages/network/NetworkDashboard'; 
 import NetworkSchoolForm from '../pages/network/NetworkSchoolForm';
-import NetworkSchoolDetails from '../pages/network/NetworkSchoolDetails'; // CORRIGIDO: importação com ../
+import NetworkSchoolDetails from '../pages/network/NetworkSchoolDetails'; 
 
 function LoginRedirect() {
   const { isAuthenticated, user } = useAuth();
@@ -105,9 +108,15 @@ export default function AppRoutes() {
           <Route path="professores" element={<TeachersPage />} />
           <Route path="turmas" element={<ClassesPage />} />
           <Route path="disciplinas" element={<SubjectsPage />} />
-          
+
           <Route path="relatorios" element={<Navigate to="academico" replace />} />
           <Route path="relatorios/academico" element={<AcademicReportPage />} />
+          <Route path="auditoria" element={<AcademicAudit />} />
+          
+          <Route path="secretaria" element={<SecretariesPage />} />
+          
+          {/* NOVA ROTA FINANCEIRA AQUI */}
+          <Route path="financeiro" element={<FinancePage />} />
           
           <Route path="configuracoes" element={<SettingsPage />} />
           <Route path="assinatura" element={<SubscriptionPage />} />
@@ -123,7 +132,6 @@ export default function AppRoutes() {
           }
         >
           <Route index element={<NetworkDashboard />} />
-          {/* CORRIGIDO: Rota relativa para não duplicar a barra /rede */}
           <Route path="escolas/:id" element={<NetworkSchoolDetails />} /> 
           <Route path="nova-escola" element={<NetworkSchoolForm />} /> 
         </Route>

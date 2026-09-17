@@ -4,7 +4,8 @@ import { useToast } from '../../../hooks/useToast';
 import Card from '../../../components/Card';
 import Button from '../../../components/Button';
 import Input from '../../../components/Input';
-import { Save, AlertCircle, MessageSquare, Lock } from 'lucide-react';
+import { Save, AlertCircle, MessageSquare, Lock, Download } from 'lucide-react';
+import { exportAttendanceToCSV } from '../../../utils/exportToCSV';
 import Loading from '../../../components/Loading';
 
 export default function AttendanceTab({ classId, subjectId, students, periodId }) {
@@ -17,7 +18,6 @@ export default function AttendanceTab({ classId, subjectId, students, periodId }
   const [loading, setLoading] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
 
-  // Verifica o status de bloqueio toda vez que o período muda
   useEffect(() => {
     const checkLockStatus = async () => {
       try {
@@ -61,7 +61,6 @@ export default function AttendanceTab({ classId, subjectId, students, periodId }
       setObservations(obsMap);
     } catch (err) {
       if (err.response?.status === 403) {
-        // Se a API barrar totalmente o acesso, limpamos a tela
         setLesson(null);
       } else {
         error('Erro ao carregar a chamada do dia');
@@ -127,11 +126,8 @@ export default function AttendanceTab({ classId, subjectId, students, periodId }
 
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: '1rem', marginBottom: '1.5rem', maxWidth: '300px' }}>
         <Input 
-          type="date" 
-          label="Data da Aula" 
-          value={date} 
-          onChange={(e) => setDate(e.target.value)} 
-          disabled={loading} // O professor pode alterar a data para ver dias passados, mesmo bloqueado
+          type="date" label="Data da Aula" value={date} 
+          onChange={(e) => setDate(e.target.value)} disabled={loading}
         />
       </div>
 
@@ -160,11 +156,9 @@ export default function AttendanceTab({ classId, subjectId, students, periodId }
                         onChange={(e) => handleStatusChange(student.id, e.target.value)}
                         disabled={isLocked}
                         style={{
-                          padding: '0.65rem',
-                          borderRadius: 'var(--radius-md)',
-                          border: '1px solid var(--border-color)',
+                          padding: '0.65rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)',
                           backgroundColor: attendances[student.id] === 'PRESENT' ? 'var(--success-50)' : 
-                                           attendances[student.id] === 'ABSENT' ? 'var(--danger-50)' : 'var(--warning-50)',
+                                         attendances[student.id] === 'ABSENT' ? 'var(--danger-50)' : 'var(--warning-50)',
                           color: attendances[student.id] === 'PRESENT' ? 'var(--success-700)' : 
                                  attendances[student.id] === 'ABSENT' ? 'var(--danger-700)' : 'var(--warning-700)',
                           fontWeight: 'bold', width: '100%', minWidth: '120px', cursor: isLocked ? 'not-allowed' : 'pointer', textAlign: 'center'
@@ -179,11 +173,8 @@ export default function AttendanceTab({ classId, subjectId, students, periodId }
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', backgroundColor: 'var(--bg-color)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '0.25rem 0.5rem' }}>
                         <MessageSquare size={16} color="var(--text-secondary)" />
                         <input
-                          type="text"
-                          placeholder="Anotação..."
-                          value={observations[student.id] || ''}
-                          onChange={(e) => handleObsChange(student.id, e.target.value)}
-                          disabled={isLocked}
+                          type="text" placeholder="Anotação..." value={observations[student.id] || ''}
+                          onChange={(e) => handleObsChange(student.id, e.target.value)} disabled={isLocked}
                           style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', fontSize: '0.875rem', cursor: isLocked ? 'not-allowed' : 'text' }}
                         />
                       </div>
@@ -194,11 +185,16 @@ export default function AttendanceTab({ classId, subjectId, students, periodId }
             </table>
           </div>
 
-          {!isLocked && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '2rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '2rem', gap: '1rem', flexWrap: 'wrap' }}>
+            {/* BOTÃO EXPORTAR SEMPRE VISÍVEL */}
+            <Button variant="secondary" icon={Download} onClick={() => exportAttendanceToCSV(lesson, attendances, students)}>
+              Exportar Chamada (CSV)
+            </Button>
+            
+            {!isLocked && (
               <Button icon={Save} onClick={saveAttendance} size="lg">Salvar Frequência</Button>
-            </div>
-          )}
+            )}
+          </div>
         </>
       ) : (
         <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>

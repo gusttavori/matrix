@@ -21,6 +21,9 @@ const updateSchema = z.object({
   state: z.string().max(2).optional()
 });
 
+// --- NOVA ROTA DO SUPER DASHBOARD ---
+router.get('/dashboard-summary', institutionController.getDashboardSummary);
+
 // Qualquer usuário pode ver os dados da sua instituição
 router.get('/me', async (req, res, next) => {
   try {

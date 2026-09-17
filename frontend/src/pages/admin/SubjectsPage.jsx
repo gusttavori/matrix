@@ -10,7 +10,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import EmptyState from '../../components/EmptyState';
 import Loading from '../../components/Loading';
 import Badge from '../../components/Badge';
-import { Plus, Edit2, Trash2 } from 'lucide-react';
+import { Plus, Edit2, Trash2, Download, BookMarked } from 'lucide-react';
 
 export default function SubjectsPage() {
   const [subjects, setSubjects] = useState([]);
@@ -25,7 +25,7 @@ export default function SubjectsPage() {
   const [formData, setFormData] = useState({
     name: '',
     grade: '',
-    grades: [], // Array para cadastro em massa
+    grades: [],
     active: true
   });
 
@@ -36,14 +36,12 @@ export default function SubjectsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      // Carrega disciplinas e turmas simultaneamente
       const [subjRes, classesRes] = await Promise.all([
         api.get('/api/subjects'),
         api.get('/api/classes')
       ]);
       setSubjects(subjRes.data.data);
       
-      // Extrai uma lista única de Séries/Anos baseada nas turmas existentes
       const uniqueGrades = [...new Set(classesRes.data.data.map(c => c.grade))].filter(Boolean);
       setAvailableGrades(uniqueGrades.sort());
     } catch (err) {
@@ -75,11 +73,9 @@ export default function SubjectsPage() {
     e.preventDefault();
     try {
       if (currentSubject) {
-        // Atualiza uma disciplina específica
         await api.put(`/api/subjects/${currentSubject.id}`, formData);
         success('Disciplina atualizada com sucesso.');
       } else {
-        // Cria disciplinas em massa
         if (formData.grades.length === 0) {
           return error('Selecione pelo menos uma série/ano.');
         }
@@ -107,37 +103,75 @@ export default function SubjectsPage() {
     }
   };
 
+  const handleExportCSV = () => {
+    if (subjects.length === 0) return error('Não há dados para exportar.');
+    
+    const headers = ['ID', 'Nome da Disciplina', 'Série/Ano', 'Status'];
+    const csvContent = [
+      headers.join(';'),
+      ...subjects.map(s => [
+        s.id,
+        s.name,
+        s.grade,
+        s.active ? 'Ativa' : 'Inativa'
+      ].join(';'))
+    ].join('\n');
+
+    const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `disciplinas_matrix_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    success('Matriz Curricular exportada com sucesso.');
+  };
+
   const columns = [
-    { header: 'Nome da Disciplina', accessor: 'name', width: '40%' },
-    { header: 'Série/Ano', accessor: 'grade', width: '30%' },
+    { 
+      header: 'Disciplina & Base', 
+      render: (row) => (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div style={{ backgroundColor: 'var(--primary-50)', padding: '0.5rem', borderRadius: 'var(--radius-md)' }}>
+            <BookMarked size={18} color="var(--primary-600)" />
+          </div>
+          <div>
+            <div style={{ fontWeight: '600', color: 'var(--gray-900)' }}>{row.name}</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--gray-500)' }}>Atrelada a: <span style={{ fontWeight: '500' }}>{row.grade}</span></div>
+          </div>
+        </div>
+      ), 
+      width: '50%' 
+    },
     { header: 'Status', render: (row) => (
       <Badge variant={row.active ? 'success' : 'neutral'}>
         {row.active ? 'Ativa' : 'Inativa'}
       </Badge>
-    ), width: '15%' },
+    ), width: '25%' },
     { header: 'Ações', render: (row) => (
       <div style={{ display: 'flex', gap: '0.5rem' }}>
-        <Button variant="secondary" size="sm" icon={Edit2} onClick={() => handleOpenModal(row)} />
-        <Button variant="danger" size="sm" icon={Trash2} onClick={() => { setCurrentSubject(row); setDeleteConfirmOpen(true); }} />
+        <Button variant="secondary" size="sm" icon={Edit2} onClick={() => handleOpenModal(row)} title="Editar" />
+        <Button variant="danger" size="sm" icon={Trash2} onClick={() => { setCurrentSubject(row); setDeleteConfirmOpen(true); }} title="Excluir" />
       </div>
-    ), width: '15%' }
+    ), width: '25%' }
   ];
 
-  if (loading && subjects.length === 0) return <Loading text="Carregando disciplinas..." />;
+  if (loading && subjects.length === 0) return <Loading text="Carregando matriz curricular..." />;
 
   return (
     <div style={{ minWidth: 0, width: '100%' }}>
-      <style>{`
-        .app-layout__main, .app-layout__content { min-width: 0 !important; max-width: 100vw !important; }
-        .card { min-width: 0 !important; max-width: 100% !important; overflow-x: hidden !important; }
-      `}</style>
-
       <div className="page-header" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
         <div>
           <h1 className="page-header__title">Gestão de Disciplinas</h1>
-          <p className="page-header__subtitle">Gerencie as disciplinas curriculares</p>
+          <p className="page-header__subtitle">Gerencie as disciplinas e a matriz curricular</p>
         </div>
-        <Button icon={Plus} onClick={() => handleOpenModal()}>Nova Disciplina</Button>
+        <div style={{ display: 'flex', gap: '1rem' }}>
+          <Button variant="secondary" icon={Download} onClick={handleExportCSV} disabled={subjects.length === 0}>
+            Exportar
+          </Button>
+          <Button icon={Plus} onClick={() => handleOpenModal()}>Nova Disciplina</Button>
+        </div>
       </div>
 
       <Card>
@@ -146,7 +180,7 @@ export default function SubjectsPage() {
         ) : (
           <EmptyState 
             title="Nenhuma disciplina cadastrada" 
-            description="Cadastre disciplinas para atribuir aos professores."
+            description="Cadastre as disciplinas base (como Matemática e Português) para atribuir aos professores."
             actionLabel="Nova Disciplina"
             onAction={() => handleOpenModal()}
           />
@@ -156,45 +190,51 @@ export default function SubjectsPage() {
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={currentSubject ? 'Editar Disciplina' : 'Cadastrar Disciplina em Massa'}
+        title={currentSubject ? 'Editar Disciplina' : 'Cadastrar Disciplina'}
       >
-        <form id="subject-form" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <form id="subject-form" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           <Input 
             label="Nome da Disciplina" 
             value={formData.name} 
             onChange={e => setFormData({...formData, name: e.target.value})} 
-            placeholder="Ex: Matemática" 
+            placeholder="Ex: Matemática, Biologia..." 
             required 
           />
           
           {!currentSubject ? (
-            <div style={{ border: '1px solid #e5e7eb', borderRadius: '6px', padding: '1rem' }}>
-              <p style={{ fontSize: '0.875rem', fontWeight: 'bold', marginBottom: '0.75rem', color: '#374151' }}>
-                Vincular às Séries/Anos:
+            <div style={{ border: '1px solid var(--gray-200)', borderRadius: 'var(--radius-lg)', padding: '1.25rem', backgroundColor: 'var(--gray-50)' }}>
+              <p style={{ fontSize: '0.875rem', fontWeight: 'bold', marginBottom: '0.25rem', color: 'var(--gray-900)' }}>
+                Vincular às Séries/Anos
               </p>
+              <p style={{ fontSize: '0.75rem', color: 'var(--gray-500)', marginBottom: '1rem' }}>
+                Selecione as séries em que esta disciplina será aplicada.
+              </p>
+              
               {availableGrades.length > 0 ? (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', maxHeight: '180px', overflowY: 'auto' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', maxHeight: '220px', overflowY: 'auto' }}>
                   {availableGrades.map(grade => (
-                    <label key={grade} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem', cursor: 'pointer' }}>
+                    <label key={grade} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem', cursor: 'pointer', backgroundColor: '#fff', padding: '0.5rem', border: '1px solid var(--gray-200)', borderRadius: 'var(--radius-sm)' }}>
                       <input 
                         type="checkbox" 
                         checked={formData.grades.includes(grade)}
                         onChange={() => handleCheckboxChange(grade)}
-                        style={{ cursor: 'pointer' }}
+                        style={{ cursor: 'pointer', width: '1rem', height: '1rem' }}
                       />
                       {grade}
                     </label>
                   ))}
                 </div>
               ) : (
-                <p style={{ fontSize: '0.875rem', color: '#6b7280' }}>
-                  Nenhuma turma encontrada. Cadastre as turmas primeiro.
-                </p>
+                <div style={{ padding: '1rem', textAlign: 'center', backgroundColor: '#fff', border: '1px dashed var(--gray-300)', borderRadius: 'var(--radius-md)' }}>
+                  <p style={{ fontSize: '0.875rem', color: 'var(--gray-500)', margin: 0 }}>
+                    Nenhuma série encontrada. Cadastre as turmas primeiro.
+                  </p>
+                </div>
               )}
             </div>
           ) : (
             <Input 
-              label="Série/Ano" 
+              label="Série/Ano Vinculado" 
               value={formData.grade} 
               onChange={e => setFormData({...formData, grade: e.target.value})} 
               required 
@@ -202,15 +242,17 @@ export default function SubjectsPage() {
           )}
           
           {currentSubject && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem' }}>
-              <input type="checkbox" checked={formData.active} onChange={e => setFormData({...formData, active: e.target.checked})} />
-              Disciplina Ativa
-            </label>
+            <div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem', fontWeight: '500', color: 'var(--gray-700)' }}>
+                <input type="checkbox" checked={formData.active} onChange={e => setFormData({...formData, active: e.target.checked})} style={{ width: '1rem', height: '1rem' }} />
+                Disciplina Ativa na grade curricular
+              </label>
+            </div>
           )}
         </form>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '2rem' }}>
           <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancelar</Button>
-          <Button type="submit" form="subject-form">Salvar</Button>
+          <Button type="submit" form="subject-form">Salvar Matriz</Button>
         </div>
       </Modal>
 
@@ -219,7 +261,7 @@ export default function SubjectsPage() {
         onClose={() => setDeleteConfirmOpen(false)}
         onConfirm={handleDelete}
         title="Excluir Disciplina"
-        description={`Tem certeza que deseja excluir a disciplina ${currentSubject?.name}?`}
+        description={`Tem certeza que deseja excluir a disciplina ${currentSubject?.name}? Esta ação impactará os professores vinculados a ela.`}
       />
     </div>
   );

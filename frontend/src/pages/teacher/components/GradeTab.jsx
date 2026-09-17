@@ -4,7 +4,8 @@ import { useToast } from '../../../hooks/useToast';
 import Card from '../../../components/Card';
 import Button from '../../../components/Button';
 import Input from '../../../components/Input';
-import { Save, AlertCircle, MessageSquare, Lock } from 'lucide-react';
+import { Save, AlertCircle, MessageSquare, Lock, Download } from 'lucide-react';
+import { exportGradesToCSV } from '../../../utils/exportToCSV';
 import Loading from '../../../components/Loading';
 
 export default function GradeTab({ classId, subjectId, students, periodId }) {
@@ -12,7 +13,7 @@ export default function GradeTab({ classId, subjectId, students, periodId }) {
   
   const [assessments, setAssessments] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [isLocked, setIsLocked] = useState(false); // Novo estado de bloqueio
+  const [isLocked, setIsLocked] = useState(false); 
   
   const initialAssessment = { name: '', date: '', maxGrade: 10, isRecovery: false };
   const [newAssessment, setNewAssessment] = useState(initialAssessment);
@@ -20,7 +21,6 @@ export default function GradeTab({ classId, subjectId, students, periodId }) {
   const [selectedAssessmentId, setSelectedAssessmentId] = useState(null);
   const [grades, setGrades] = useState({});
 
-  // Verifica o status de bloqueio toda vez que o período muda
   useEffect(() => {
     const checkLockStatus = async () => {
       try {
@@ -161,7 +161,6 @@ export default function GradeTab({ classId, subjectId, students, periodId }) {
         </div>
       )}
 
-      {/* Formulário Compacto de Nova Avaliação */}
       <Card title="Nova Avaliação">
         <form onSubmit={handleCreateAssessment} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', alignItems: 'flex-end', opacity: isLocked ? 0.6 : 1 }}>
           <Input label="Título da Avaliação" value={newAssessment.name} onChange={e => setNewAssessment({...newAssessment, name: e.target.value})} required placeholder="Ex: Prova Escrita" disabled={isLocked} />
@@ -177,7 +176,6 @@ export default function GradeTab({ classId, subjectId, students, periodId }) {
         </form>
       </Card>
 
-      {/* Lançamento em Largura Total */}
       <Card title="Lançamento Rápido de Notas">
         {loading ? (
           <Loading text="Carregando avaliações..." />
@@ -283,12 +281,22 @@ export default function GradeTab({ classId, subjectId, students, periodId }) {
                   </table>
                 </div>
                 
-                {!isLocked && (
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.5rem', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Dica: Pressione "Enter" para avançar entre as notas.</span>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1.5rem', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Dica: Pressione "Enter" para avançar entre as notas.</span>
+                  
+                  {/* BOTÃO EXPORTAR SEMPRE VISÍVEL */}
+                  <Button 
+                    variant="secondary" 
+                    icon={Download} 
+                    onClick={() => exportGradesToCSV(currentAssessment, grades, students)}
+                  >
+                    Exportar (CSV)
+                  </Button>
+
+                  {!isLocked && (
                     <Button icon={Save} onClick={saveGrades} size="lg">Salvar Notas</Button>
-                  </div>
-                )}
+                  )}
+                </div>
               </>
             )}
           </>

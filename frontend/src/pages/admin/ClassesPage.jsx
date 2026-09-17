@@ -11,7 +11,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import EmptyState from '../../components/EmptyState';
 import Loading from '../../components/Loading';
 import Badge from '../../components/Badge';
-import { Plus, Edit2, Trash2, Users } from 'lucide-react';
+import { Plus, Edit2, Trash2, Users, Download } from 'lucide-react';
 
 export default function ClassesPage() {
   const [classes, setClasses] = useState([]);
@@ -102,6 +102,33 @@ export default function ClassesPage() {
     }
   };
 
+  const handleExportCSV = () => {
+    if (classes.length === 0) return error('Não há dados para exportar.');
+    
+    const headers = ['Nome da Turma', 'Série/Ano', 'Turno', 'Ano Letivo', 'Alunos Matriculados', 'Status'];
+    const csvContent = [
+      headers.join(';'),
+      ...classes.map(c => [
+        c.name,
+        c.grade,
+        c.shift,
+        c.schoolYear,
+        c._count?.students || 0,
+        c.active ? 'Ativa' : 'Inativa'
+      ].join(';'))
+    ].join('\n');
+
+    const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `turmas_matrix_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    success('Relatório de turmas exportado com sucesso.');
+  };
+
   const shiftOptions = [
     { value: 'Manhã', label: 'Manhã' },
     { value: 'Tarde', label: 'Tarde' },
@@ -110,48 +137,67 @@ export default function ClassesPage() {
   ];
 
   const columns = [
-    { header: 'Nome da Turma', accessor: 'name', width: '25%' },
-    { header: 'Série/Ano', accessor: 'grade', width: '20%' },
-    { header: 'Turno', accessor: 'shift', width: '15%' },
-    { header: 'Ano Letivo', accessor: 'schoolYear', width: '10%' },
     { 
-      header: 'Alunos', 
+      header: 'Turma', 
       render: (row) => (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--text-secondary)' }}>
-          <Users size={16} /> 
-          <span style={{ fontWeight: 'bold' }}>{row._count?.students || 0}</span>
+        <div>
+          <div style={{ fontWeight: '600', color: 'var(--gray-900)' }}>{row.name}</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--gray-500)' }}>Turno: {row.shift}</div>
         </div>
       ), 
-      width: '10%' 
+      width: '30%' 
+    },
+    { 
+      header: 'Série & Ano', 
+      render: (row) => (
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <span style={{ fontWeight: '500', color: 'var(--gray-700)' }}>{row.grade}</span>
+          <Badge variant="primary">{row.schoolYear}</Badge>
+        </div>
+      ), 
+      width: '25%' 
+    },
+    { 
+      header: 'Matrículas', 
+      render: (row) => {
+        const studentsCount = row._count?.students || 0;
+        return (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: studentsCount > 0 ? 'var(--primary-600)' : 'var(--gray-400)' }}>
+            <Users size={18} /> 
+            <span style={{ fontWeight: 'bold' }}>{studentsCount}</span>
+          </div>
+        );
+      }, 
+      width: '15%' 
     },
     { header: 'Status', render: (row) => (
       <Badge variant={row.active ? 'success' : 'neutral'}>
         {row.active ? 'Ativa' : 'Inativa'}
       </Badge>
-    ), width: '10%' },
+    ), width: '15%' },
     { header: 'Ações', render: (row) => (
       <div style={{ display: 'flex', gap: '0.5rem' }}>
-        <Button variant="secondary" size="sm" icon={Edit2} onClick={() => handleOpenModal(row)} />
-        <Button variant="danger" size="sm" icon={Trash2} onClick={() => { setCurrentClass(row); setDeleteConfirmOpen(true); }} />
+        <Button variant="secondary" size="sm" icon={Edit2} onClick={() => handleOpenModal(row)} title="Editar Turma" />
+        <Button variant="danger" size="sm" icon={Trash2} onClick={() => { setCurrentClass(row); setDeleteConfirmOpen(true); }} title="Excluir" />
       </div>
-    ), width: '10%' }
+    ), width: '15%' }
   ];
 
   if (loading && classes.length === 0) return <Loading text="Carregando turmas..." />;
 
   return (
     <div style={{ minWidth: 0, width: '100%' }}>
-      <style>{`
-        .app-layout__main, .app-layout__content { min-width: 0 !important; max-width: 100vw !important; }
-        .card { min-width: 0 !important; max-width: 100% !important; overflow-x: hidden !important; }
-      `}</style>
-
       <div className="page-header" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
         <div>
           <h1 className="page-header__title">Gestão de Turmas</h1>
-          <p className="page-header__subtitle">Gerencie as turmas e anos letivos</p>
+          <p className="page-header__subtitle">Gerencie as turmas e anos letivos da instituição</p>
         </div>
-        <Button icon={Plus} onClick={() => handleOpenModal()}>Nova Turma</Button>
+        <div style={{ display: 'flex', gap: '1rem' }}>
+          <Button variant="secondary" icon={Download} onClick={handleExportCSV} disabled={classes.length === 0}>
+            Exportar
+          </Button>
+          <Button icon={Plus} onClick={() => handleOpenModal()}>Nova Turma</Button>
+        </div>
       </div>
 
       <Card>
@@ -160,7 +206,7 @@ export default function ClassesPage() {
         ) : (
           <EmptyState 
             title="Nenhuma turma cadastrada" 
-            description="Crie turmas para vincular alunos e professores."
+            description="Crie a primeira turma para começar a organizar os alunos e professores."
             actionLabel="Nova Turma"
             onAction={() => handleOpenModal()}
           />
@@ -181,15 +227,15 @@ export default function ClassesPage() {
           <Input label="Ano Letivo" type="number" value={formData.schoolYear} onChange={e => setFormData({...formData, schoolYear: e.target.value})} required />
           
           {currentClass && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', gridColumn: '1 / -1' }}>
-              <input type="checkbox" checked={formData.active} onChange={e => setFormData({...formData, active: e.target.checked})} />
-              Turma Ativa
+            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', gridColumn: '1 / -1', marginTop: '0.5rem', fontWeight: '500', color: 'var(--gray-700)' }}>
+              <input type="checkbox" checked={formData.active} onChange={e => setFormData({...formData, active: e.target.checked})} style={{ width: '1rem', height: '1rem' }} />
+              Turma Ativa no Sistema
             </label>
           )}
         </form>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '2rem', flexWrap: 'wrap' }}>
           <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancelar</Button>
-          <Button type="submit" form="class-form">Salvar</Button>
+          <Button type="submit" form="class-form">Salvar Dados</Button>
         </div>
       </Modal>
 

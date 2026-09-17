@@ -18,7 +18,6 @@ exports.getMetrics = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Acesso negado. Apenas Diretoria Matrix.' });
     }
 
-    // TRAVA: Se a instituição for null (comum para a Diretoria isolada), usamos 0 para não quebrar o Prisma
     const masterInstitutionId = currentUser.institutionId || 0;
 
     const institutionsCount = await prisma.institution.count({
@@ -63,7 +62,6 @@ exports.createNetwork = async (req, res, next) => {
 
     const { networkName, city, state, adminName, adminEmail, adminPassword, maxInstitutions } = req.body;
 
-    // TRAVA DE SEGURANÇA: Garante que os campos não estão vazios
     if (!adminEmail || adminEmail.trim() === '') {
       return res.status(400).json({ success: false, message: 'O e-mail de acesso é obrigatório.' });
     }
@@ -102,6 +100,88 @@ exports.createNetwork = async (req, res, next) => {
     });
 
     return res.status(201).json({ success: true, data: result, message: 'Rede e gestor criados com sucesso!' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ==========================================
+// MÓDULO: GESTÃO DE ESCOLAS (CLIENTES)
+// ==========================================
+
+exports.getAllInstitutions = async (req, res, next) => {
+  try {
+    const currentUser = await prisma.user.findUnique({ where: { id: Number(req.userId) } });
+    if (!currentUser || currentUser.email !== 'mestre@educacaomatrix.com.br') return res.status(403).json({ success: false, message: 'Acesso negado.' });
+
+    const institutions = await prisma.institution.findMany({
+      orderBy: { createdAt: 'desc' }
+    });
+
+    res.json({ success: true, data: institutions });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.createInstitution = async (req, res, next) => {
+  try {
+    const currentUser = await prisma.user.findUnique({ where: { id: Number(req.userId) } });
+    if (!currentUser || currentUser.email !== 'mestre@educacaomatrix.com.br') return res.status(403).json({ success: false, message: 'Acesso negado.' });
+
+    const { name, email, document, city, state, type } = req.body;
+    
+    const institution = await prisma.institution.create({
+      data: {
+        name,
+        email,
+        document,
+        city,
+        state,
+        type: type || 'PRIVATE',
+        active: true
+      }
+    });
+
+    res.status(201).json({ success: true, data: institution });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.updateInstitution = async (req, res, next) => {
+  try {
+    const currentUser = await prisma.user.findUnique({ where: { id: Number(req.userId) } });
+    if (!currentUser || currentUser.email !== 'mestre@educacaomatrix.com.br') return res.status(403).json({ success: false, message: 'Acesso negado.' });
+
+    const { id } = req.params;
+    const { name, email, document, city, state, type } = req.body;
+    
+    const institution = await prisma.institution.update({
+      where: { id: Number(id) },
+      data: { name, email, document, city, state, type }
+    });
+
+    res.json({ success: true, data: institution });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.toggleInstitutionStatus = async (req, res, next) => {
+  try {
+    const currentUser = await prisma.user.findUnique({ where: { id: Number(req.userId) } });
+    if (!currentUser || currentUser.email !== 'mestre@educacaomatrix.com.br') return res.status(403).json({ success: false, message: 'Acesso negado.' });
+
+    const { id } = req.params;
+    const { active } = req.body;
+    
+    const institution = await prisma.institution.update({
+      where: { id: Number(id) },
+      data: { active }
+    });
+
+    res.json({ success: true, data: institution });
   } catch (error) {
     next(error);
   }

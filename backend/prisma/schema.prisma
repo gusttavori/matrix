@@ -14,7 +14,7 @@ enum Role {
   SECRETARY
   TEACHER
   STUDENT
-  NETWORK_ADMIN // Novo Perfil (Secretaria de Educação)
+  NETWORK_ADMIN // Perfil Secretaria de Educação
 }
 
 enum SubscriptionStatus {
@@ -42,7 +42,7 @@ enum StudentStatus {
   TRANSFERRED
 }
 
-// Novo Enum para Tipos de Ocorrências
+// Tipos de Ocorrências
 enum OccurrenceType {
   DISCIPLINARY // Indisciplina (brigas, suspensão)
   HEALTH // Saúde (passou mal)
@@ -50,10 +50,27 @@ enum OccurrenceType {
   OTHER // Outros
 }
 
-// Novo Enum para Tipo de Instituição (Pública ou Privada)
+// Tipo de Instituição (Pública ou Privada)
 enum InstitutionType {
   PUBLIC
   PRIVATE
+}
+
+// Novos Enums para o Módulo Financeiro
+enum InvoiceStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELED
+}
+
+enum PaymentMethod {
+  PIX
+  BOLETO
+  CREDIT_CARD
+  DEBIT_CARD
+  CASH
+  OTHER
 }
 
 // ==================== PLATAFORMA E REDE ====================
@@ -75,7 +92,7 @@ model Plan {
   @@map("plans")
 }
 
-// Nova Tabela: Secretaria de Educação / Prefeituras
+// Secretaria de Educação / Prefeituras
 model Network {
   id              Int      @id @default(autoincrement())
   name            String   @db.VarChar(200)
@@ -126,8 +143,9 @@ model Institution {
   grades                 Grade[]
   attendances            Attendance[]
   studentObservations    StudentObservation[]
-  occurrences            Occurrence[] // Novo relacionamento com ocorrências
+  occurrences            Occurrence[]
   subscriptions          Subscription[]
+  invoices               Invoice[] // Relacionamento com o novo módulo financeiro
   TeacherDiarySubmission TeacherDiarySubmission[]
 
   @@index([networkId])
@@ -173,7 +191,7 @@ model User {
   network               Network?     @relation(fields: [networkId], references: [id])
   student               Student?
   teacher               Teacher?
-  registeredOccurrences Occurrence[] // Relacionamento das ocorrências registradas por este usuário
+  registeredOccurrences Occurrence[] 
 
   @@index([institutionId])
   @@index([networkId])
@@ -201,7 +219,8 @@ model Student {
   grades       Grade[]
   attendances  Attendance[]
   observations StudentObservation[]
-  occurrences  Occurrence[] // Histórico de Ocorrências do Aluno
+  occurrences  Occurrence[]
+  invoices     Invoice[] // Relacionamento com o novo módulo financeiro
 
   @@unique([institutionId, enrollment])
   @@index([institutionId])
@@ -241,11 +260,11 @@ model TeacherDiarySubmission {
   periodId      Int
   submittedAt   DateTime @default(now())
 
-  institution Institution    @relation(fields: [institutionId], references: [id], onDelete: Cascade)
-  teacher     Teacher        @relation(fields: [teacherId], references: [id], onDelete: Cascade)
-  class       Class          @relation(fields: [classId], references: [id], onDelete: Cascade)
-  subject     Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  period      AcademicPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  institution   Institution    @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  teacher       Teacher        @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  class         Class          @relation(fields: [classId], references: [id], onDelete: Cascade)
+  subject       Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  period        AcademicPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
 
   @@unique([teacherId, classId, subjectId, periodId])
 }
@@ -325,7 +344,7 @@ model AcademicSetting {
   id              Int      @id @default(autoincrement())
   institutionId   Int
   schoolYear      Int
-  unitsCount      Int      @default(4) // Alinhado com o front/back
+  unitsCount      Int      @default(4)
   pointsPerPeriod Decimal  @default(25) @db.Decimal(5, 2)
   minAverage      Decimal  @default(6) @db.Decimal(5, 2)
   minAttendance   Int      @default(75) // %
@@ -429,7 +448,8 @@ model Lesson {
   notes         String?  @db.Text
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
-
+  status        String?  @default("REALIZADA")
+  
   institution Institution    @relation(fields: [institutionId], references: [id])
   teacher     Teacher        @relation(fields: [teacherId], references: [id])
   class       Class          @relation(fields: [classId], references: [id])
@@ -498,7 +518,7 @@ model Occurrence {
   id             Int            @id @default(autoincrement())
   institutionId  Int
   studentId      Int
-  registeredById Int // Quem registrou (Diretor, Prof, Secretaria)
+  registeredById Int
   type           OccurrenceType @default(DISCIPLINARY)
   title          String         @db.VarChar(150)
   description    String         @db.Text
@@ -512,4 +532,32 @@ model Occurrence {
 
   @@index([institutionId, studentId])
   @@map("occurrences")
+}
+
+// ==================== FINANCEIRO (MENSALIDADES/FATURAS) ====================
+
+model Invoice {
+  id            Int           @id @default(autoincrement())
+  institutionId Int
+  studentId     Int
+  title         String        @db.VarChar(200) // Ex: Mensalidade - Março/2026, Taxa de Matrícula
+  description   String?       @db.Text         // Detalhes extras se necessário
+  amount        Decimal       @db.Decimal(10, 2) // Valor bruto original
+  discount      Decimal?      @db.Decimal(10, 2) // Valor do desconto concedido (bolsa, pontualidade)
+  amountPaid    Decimal?      @db.Decimal(10, 2) // Valor efetivamente pago pelo responsável
+  dueDate       DateTime      @db.Date         // Data de Vencimento
+  paidDate      DateTime?     @db.Date         // Data do Pagamento efetivo
+  status        InvoiceStatus @default(PENDING) 
+  paymentMethod PaymentMethod?                   // Pix, Boleto, Cartão (preenchido após o pagamento)
+  
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  institution   Institution   @relation(fields: [institutionId], references: [id])
+  student       Student       @relation(fields: [studentId], references: [id])
+
+  @@index([institutionId, studentId])
+  @@index([dueDate])
+  @@index([status])
+  @@map("invoices")
 }

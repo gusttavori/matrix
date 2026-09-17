@@ -11,7 +11,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import EmptyState from '../../components/EmptyState';
 import Loading from '../../components/Loading';
 import Badge from '../../components/Badge';
-import { Plus, Edit2, Trash2, Upload, AlertCircle, History } from 'lucide-react';
+import { Plus, Edit2, Trash2, Upload, AlertCircle, History, FileText } from 'lucide-react'; // Ícone FileText adicionado
 
 export default function StudentsPage() {
   const [students, setStudents] = useState([]);
@@ -23,10 +23,10 @@ export default function StudentsPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [occurrenceModalOpen, setOccurrenceModalOpen] = useState(false);
-  const [historyModalOpen, setHistoryModalOpen] = useState(false); // NOVO MODAL
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
   
   const [currentStudent, setCurrentStudent] = useState(null);
-  const [studentHistory, setStudentHistory] = useState([]); // Histórico carregado
+  const [studentHistory, setStudentHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   
   const [file, setFile] = useState(null);
@@ -110,7 +110,6 @@ export default function StudentsPage() {
     setOccurrenceModalOpen(true);
   };
 
-  // NOVA FUNÇÃO: Carregar Histórico
   const handleViewHistory = async (student) => {
     setCurrentStudent(student);
     setHistoryModalOpen(true);
@@ -122,6 +121,27 @@ export default function StudentsPage() {
       error('Erro ao carregar histórico de ocorrências.');
     } finally {
       setLoadingHistory(false);
+    }
+  };
+
+  // NOVA FUNÇÃO: Gerar e baixar o Boletim em PDF
+  const handleDownloadPDF = async (student) => {
+    try {
+      const response = await api.get(`/api/reports/student/${student.id}/pdf`, {
+        responseType: 'blob', // Trata o arquivo binário recebido
+      });
+
+      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `Boletim_${student.name.replace(/\s+/g, '_')}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      
+      success('Boletim em PDF baixado com sucesso!');
+    } catch (err) {
+      error('Erro ao gerar o PDF. Verifique se a conexão está ativa.');
     }
   };
 
@@ -241,7 +261,9 @@ export default function StudentsPage() {
       </Badge>
     ), width: '10%' },
     { header: 'Ações', render: (row) => (
-      <div style={{ display: 'flex', gap: '0.5rem' }}>
+      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        {/* NOVO BOTÃO DE PDF ADICIONADO AQUI */}
+        <Button variant="secondary" size="sm" icon={FileText} onClick={() => handleDownloadPDF(row)} title="Baixar Boletim em PDF" />
         <Button variant="warning" size="sm" icon={AlertCircle} onClick={() => handleOpenOccurrence(row)} title="Registrar Ocorrência" />
         <Button variant="primary" size="sm" icon={History} onClick={() => handleViewHistory(row)} title="Ver Histórico" />
         <Button variant="secondary" size="sm" icon={Edit2} onClick={() => handleOpenModal(row)} title="Editar Aluno" />
@@ -389,7 +411,7 @@ export default function StudentsPage() {
         </div>
       </Modal>
 
-      {/* NOVO MODAL: HISTÓRICO DE OCORRÊNCIAS (TIMELINE) */}
+      {/* MODAL: HISTÓRICO DE OCORRÊNCIAS (TIMELINE) */}
       <Modal isOpen={historyModalOpen} onClose={() => setHistoryModalOpen(false)} title={`Histórico: ${currentStudent?.name}`} size="lg">
         {loadingHistory ? (
           <Loading text="Carregando histórico do aluno..." />

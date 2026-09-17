@@ -5,7 +5,6 @@ const { checkClassLimit } = require('../services/planLimitService');
 const getAll = async (institutionId) => {
   return await prisma.class.findMany({
     where: { institutionId },
-    // Adicionado o _count para a tabela saber a quantidade de alunos da turma
     include: {
       _count: {
         select: { students: true }
@@ -26,7 +25,6 @@ const getById = async (institutionId, id) => {
 const create = async (institutionId, data) => {
   await checkClassLimit(institutionId);
 
-  // Check unique name per institution and year
   const exists = await prisma.class.findFirst({
     where: { 
       institutionId, 
@@ -48,7 +46,7 @@ const create = async (institutionId, data) => {
 };
 
 const update = async (institutionId, id, data) => {
-  await getById(institutionId, id); // check exists & ownership
+  await getById(institutionId, id);
 
   if (data.name && data.schoolYear) {
     const exists = await prisma.class.findFirst({
@@ -71,7 +69,6 @@ const update = async (institutionId, id, data) => {
 const remove = async (institutionId, id) => {
   await getById(institutionId, id);
   
-  // Checks se tem alunos matriculados
   const studentsCount = await prisma.student.count({
     where: { classId: parseInt(id) }
   });
