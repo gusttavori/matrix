@@ -58,7 +58,7 @@ const authLimiter = rateLimit({
   }
 });
 
-app.use('/api/', apiLimiter);
+app.use('/api', apiLimiter);
 app.use('/api/auth/login', authLimiter);
 
 // 4. Parsers com limite explícito contra payloads abusivos
@@ -123,7 +123,7 @@ app.use('/api/secretaries', secretaryRoutes);
 app.use('/api/finance', financeRoutes);
 
 // Rota não encontrada para endpoints da API
-app.use('/api/*', (req, res, next) => {
+app.use('/api', (req, res, next) => {
   next(new AppError(`Rota não encontrada: ${req.method} ${req.originalUrl}`, 404));
 });
 
