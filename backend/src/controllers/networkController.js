@@ -134,8 +134,11 @@ const getInstitutionDeepDetails = async (req, res, next) => {
           select: {
             id: true,
             name: true,
-            email: true,
+            identification: true,
             active: true,
+            user: {
+              select: { email: true }
+            },
             teacherClassSubjects: {
               select: {
                 id: true,
