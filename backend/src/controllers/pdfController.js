@@ -1,184 +1,445 @@
 const PDFDocument = require('pdfkit');
 const prisma = require('../utils/prisma');
 const { AppError } = require('../utils/AppError');
+const {
+  roundNumber,
+  getAcademicSettings,
+  calculateSubjectGrades,
+  summarizeAttendances,
+  evaluateAcademicStatus
+} = require('../utils/academicService');
+
+const sanitizeFilename = (rawName) => {
+  const cleaned = String(rawName || 'Aluno')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || 'Aluno';
+};
 
 exports.generateStudentReportCardPDF = async (req, res, next) => {
   try {
-    const { studentId } = req.params;
-    const institutionId = req.institutionId || req.user?.institutionId;
-    
-    // Ano letivo atual (pode vir por query param, assumindo ano atual por padrão)
-    const schoolYear = req.query.year ? parseInt(req.query.year) : new Date().getFullYear();
+    const institutionId = req.institutionId;
+    const studentId = parseInt(req.params.studentId, 10);
+    const userId = req.user.id;
+    const userRole = req.user.role;
 
-    // 1. Busca os dados complexos (Filtrando pelo ano letivo)
+    const schoolYear = req.query.year
+      ? parseInt(req.query.year, 10)
+      : new Date().getUTCFullYear();
+
+    if (!Number.isInteger(schoolYear) || schoolYear < 2000 || schoolYear > 2100) {
+      throw new AppError('Ano letivo inválido.', 400);
+    }
+
+    // 1. Busca o aluno e instituição com isolamento multi-tenant
     const student = await prisma.student.findFirst({
-      where: { id: parseInt(studentId), institutionId: parseInt(institutionId) },
-      include: {
-        class: true,
-        institution: true,
-        grades: {
-          where: { assessment: { period: { schoolYear: schoolYear } } },
-          include: {
-            assessment: {
-              include: { subject: true, period: true }
-            }
+      where: { id: studentId, institutionId },
+      select: {
+        id: true,
+        userId: true,
+        name: true,
+        enrollment: true,
+        shift: true,
+        classId: true,
+        class: {
+          select: {
+            id: true,
+            name: true,
+            grade: true,
+            shift: true,
+            schoolYear: true
           }
         },
-        attendances: {
-          where: { lesson: { period: { schoolYear: schoolYear } } },
-          include: { 
-            lesson: {
-              include: { subject: true }
-            }
+        institution: {
+          select: {
+            id: true,
+            name: true,
+            tradeName: true
           }
         }
       }
     });
 
     if (!student) {
-      throw new AppError('Aluno não encontrado.', 404);
+      throw new AppError('Aluno não encontrado nesta instituição.', 404);
     }
 
-    // 2. Processamento dos Dados (Agrupando por Disciplina)
-    const reportData = {};
-    let totalAbsencesGlobal = 0;
+    // 2. Travas de Autorização (IDOR)
+    if (userRole === 'STUDENT' && student.userId !== userId) {
+      throw new AppError('Acesso negado. Você só pode baixar o seu próprio boletim.', 403);
+    }
 
-    // Inicializa disciplinas e soma notas nos bimestres corretos
-    student.grades.forEach(g => {
-      const subName = g.assessment.subject.name;
-      if (!reportData[subName]) {
-        reportData[subName] = { b1: 0, b2: 0, b3: 0, b4: 0, total: 0, faltas: 0 };
+    if (userRole === 'TEACHER') {
+      if (!student.classId) {
+        throw new AppError('Acesso negado. Aluno sem turma vinculada.', 403);
       }
-      
-      const periodNum = g.assessment.period.number; // 1, 2, 3 ou 4
-      const val = parseFloat(g.value) || 0;
-      const rec = parseFloat(g.recoveryGrade) || 0;
-      const finalGrade = rec > val ? rec : val;
 
-      if (periodNum === 1) reportData[subName].b1 += finalGrade;
-      else if (periodNum === 2) reportData[subName].b2 += finalGrade;
-      else if (periodNum === 3) reportData[subName].b3 += finalGrade;
-      else if (periodNum === 4) reportData[subName].b4 += finalGrade;
+      const teacher = await prisma.teacher.findFirst({
+        where: { userId, institutionId },
+        select: { id: true }
+      });
 
-      reportData[subName].total += finalGrade;
-    });
+      if (!teacher) {
+        throw new AppError('Perfil de professor não encontrado.', 403);
+      }
 
-    // Conta as faltas do aluno
-    student.attendances.forEach(a => {
-      if (a.status === 'ABSENT' && a.lesson && a.lesson.subject) {
-        const subName = a.lesson.subject.name;
-        if (!reportData[subName]) {
-          reportData[subName] = { b1: 0, b2: 0, b3: 0, b4: 0, total: 0, faltas: 0 };
+      const hasClassLink = await prisma.teacherClassSubject.findFirst({
+        where: {
+          institutionId,
+          teacherId: teacher.id,
+          classId: student.classId
+        },
+        select: { id: true }
+      });
+
+      if (!hasClassLink) {
+        throw new AppError('Acesso negado. Você não leciona na turma deste aluno.', 403);
+      }
+    }
+
+    // 3. Carrega parâmetros acadêmicos, disciplinas da turma, notas e chamadas em paralelo
+    const [settings, classSubjectLinks, grades, attendances, periods] = await Promise.all([
+      getAcademicSettings(institutionId, schoolYear),
+      student.classId
+        ? prisma.teacherClassSubject.findMany({
+            where: { institutionId, classId: student.classId },
+            select: {
+              subject: {
+                select: { id: true, name: true }
+              }
+            }
+          })
+        : Promise.resolve([]),
+      prisma.grade.findMany({
+        where: {
+          institutionId,
+          studentId: student.id,
+          assessment: {
+            institutionId,
+            period: { schoolYear }
+          }
+        },
+        select: {
+          value: true,
+          recoveryGrade: true,
+          status: true,
+          assessment: {
+            select: {
+              maxGrade: true,
+              subject: { select: { id: true, name: true } },
+              period: { select: { number: true, isClosed: true } }
+            }
+          }
         }
-        reportData[subName].faltas += 1;
-        totalAbsencesGlobal += 1;
-      }
-    });
+      }),
+      prisma.attendance.findMany({
+        where: {
+          institutionId,
+          studentId: student.id,
+          lesson: {
+            institutionId,
+            period: { schoolYear }
+          }
+        },
+        select: {
+          status: true,
+          lesson: {
+            select: {
+              subject: { select: { id: true, name: true } }
+            }
+          }
+        }
+      }),
+      prisma.academicPeriod.findMany({
+        where: { institutionId, schoolYear },
+        select: { number: true, isClosed: true }
+      })
+    ]);
 
-    // 3. Configura o documento PDF
+    const periodsCount = settings.bimestersCount || 4;
+    const finalPeriodClosed = periods.some(
+      (p) => p.number === periodsCount && Boolean(p.isClosed)
+    );
+
+    // 4. Consolida disciplinas, notas por período e frequência usando o motor central
+    const subjectsMap = new Map();
+
+    const ensureSubjectBucket = (subject) => {
+      if (!subject || !subject.id) return null;
+      if (!subjectsMap.has(subject.id)) {
+        subjectsMap.set(subject.id, {
+          id: subject.id,
+          name: subject.name,
+          gradesByPeriod: new Map(),
+          attendances: []
+        });
+      }
+      return subjectsMap.get(subject.id);
+    };
+
+    for (const link of classSubjectLinks) {
+      ensureSubjectBucket(link.subject);
+    }
+
+    for (const g of grades) {
+      const bucket = ensureSubjectBucket(g.assessment?.subject);
+      if (!bucket) continue;
+      const pNum = g.assessment?.period?.number || 1;
+      if (!bucket.gradesByPeriod.has(pNum)) {
+        bucket.gradesByPeriod.set(pNum, []);
+      }
+      bucket.gradesByPeriod.get(pNum).push(g);
+    }
+
+    for (const a of attendances) {
+      const bucket = ensureSubjectBucket(a.lesson?.subject);
+      if (!bucket) continue;
+      bucket.attendances.push({ status: a.status });
+    }
+
+    let totalAbsencesGlobal = 0;
+    let totalClassesGlobal = 0;
+
+    const consolidatedRows = Array.from(subjectsMap.values())
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
+      .map((sub) => {
+        const periodAverages = [];
+        let sumPeriodAverages = 0;
+        let evaluatedPeriodsCount = 0;
+
+        for (let p = 1; p <= periodsCount; p += 1) {
+          const pGrades = sub.gradesByPeriod.get(p) || [];
+          const stats = calculateSubjectGrades(pGrades, settings.pointsPerPeriod);
+
+          if (stats.gradedCount > 0) {
+            periodAverages.push(stats.normalizedAverage);
+            sumPeriodAverages += stats.normalizedAverage;
+            evaluatedPeriodsCount += 1;
+          } else {
+            periodAverages.push(null);
+          }
+        }
+
+        const annualAverage =
+          evaluatedPeriodsCount > 0 ? roundNumber(sumPeriodAverages / periodsCount, 1) : 0;
+
+        const attSummary = summarizeAttendances(sub.attendances);
+        totalAbsencesGlobal += attSummary.absences;
+        totalClassesGlobal += attSummary.totalClasses;
+
+        const hasFinalPeriodGrades = periodAverages[periodsCount - 1] !== null;
+        let situacao = 'Cursando';
+        let sitColor = '#ca8a04';
+
+        if (hasFinalPeriodGrades || finalPeriodClosed) {
+          const statusCode = evaluateAcademicStatus({
+            average: annualAverage,
+            attendancePercentage: attSummary.attendancePercentage,
+            minAverage: settings.minAverage,
+            minAttendance: settings.minAttendance
+          });
+
+          if (statusCode === 'APROVADO') {
+            situacao = 'Aprovado';
+            sitColor = '#16a34a';
+          } else if (statusCode === 'REPROVADO_FALTA') {
+            situacao = 'Rep. Falta';
+            sitColor = '#dc2626';
+          } else {
+            situacao = 'Reprovado';
+            sitColor = '#dc2626';
+          }
+        }
+
+        return {
+          subjectName: sub.name,
+          periodAverages,
+          evaluatedPeriodsCount,
+          annualAverage,
+          absences: attSummary.absences,
+          attendancePercentage: attSummary.attendancePercentage,
+          situacao,
+          sitColor
+        };
+      });
+
+    // 5. Geração do PDF após todas as validações e cálculos concluídos
     const doc = new PDFDocument({ size: 'A4', margin: 40 });
+    const safeFilename = `Boletim_${sanitizeFilename(student.name)}_${schoolYear}.pdf`;
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename=Boletim_${student.name.replace(/\s+/g, '_')}_${schoolYear}.pdf`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
 
     doc.pipe(res);
 
-    // --- CABEÇALHO PREMIUM DA INSTITUIÇÃO ---
-    doc.rect(40, 40, 515, 60).fill('#0f172a'); // Fundo escuro Matrix
-    doc.fillColor('#ffffff').fontSize(14).font('Helvetica-Bold').text((student.institution.tradeName || student.institution.name).toUpperCase(), 40, 55, { align: 'center', width: 515 });
-    doc.fontSize(9).font('Helvetica').text(`BOLETIM ESCOLAR OFICIAL - ANO LETIVO ${schoolYear}`, 40, 75, { align: 'center', width: 515 });
-    
+    // --- CABEÇALHO DA INSTITUIÇÃO ---
+    const institutionTitle = (
+      student.institution.tradeName ||
+      student.institution.name ||
+      'INSTITUIÇÃO DE ENSINO'
+    ).toUpperCase();
+
+    doc.rect(40, 40, 515, 60).fill('#0f172a');
+    doc
+      .fillColor('#ffffff')
+      .fontSize(14)
+      .font('Helvetica-Bold')
+      .text(institutionTitle, 40, 55, { align: 'center', width: 515 });
+    doc
+      .fontSize(9)
+      .font('Helvetica')
+      .text(`BOLETIM ESCOLAR OFICIAL - ANO LETIVO ${schoolYear}`, 40, 75, {
+        align: 'center',
+        width: 515
+      });
+
     // --- DADOS DO ALUNO ---
-    doc.fillColor('#000000');
     doc.rect(40, 110, 515, 60).fillAndStroke('#f8fafc', '#e2e8f0');
     doc.fillColor('#334155').fontSize(8).font('Helvetica-Bold').text('IDENTIFICAÇÃO DO ALUNO', 50, 118);
-    
+
     doc.fillColor('#000000').fontSize(10).font('Helvetica');
-    doc.text(`Nome: `, 50, 135, { continued: true }).font('Helvetica-Bold').text(student.name);
-    doc.font('Helvetica').text(`Matrícula: `, 50, 150, { continued: true }).font('Helvetica-Bold').text(student.enrollment);
-    
-    doc.font('Helvetica').text(`Turma: `, 350, 135, { continued: true }).font('Helvetica-Bold').text(student.class?.name || 'Não enturmado');
-    doc.font('Helvetica').text(`Turno: `, 350, 150, { continued: true }).font('Helvetica-Bold').text(student.class?.shift || 'N/D');
+    doc.text('Nome: ', 50, 135, { continued: true }).font('Helvetica-Bold').text(student.name);
+    doc
+      .font('Helvetica')
+      .text('Matrícula: ', 50, 150, { continued: true })
+      .font('Helvetica-Bold')
+      .text(student.enrollment);
 
-    // --- TABELA DE NOTAS ---
-    let currentY = 190;
-    
-    // Cabeçalho da Tabela
-    doc.rect(40, currentY, 515, 25).fillAndStroke('#e2e8f0', '#cbd5e1');
-    doc.fillColor('#0f172a').fontSize(8).font('Helvetica-Bold');
-    
-    // Posições X das colunas
-    const colX = { disc: 50, b1: 220, b2: 265, b3: 310, b4: 355, total: 410, faltas: 450, sit: 490 };
-    
-    doc.text('DISCIPLINA', colX.disc, currentY + 8);
-    doc.text('1º BIM', colX.b1, currentY + 8);
-    doc.text('2º BIM', colX.b2, currentY + 8);
-    doc.text('3º BIM', colX.b3, currentY + 8);
-    doc.text('4º BIM', colX.b4, currentY + 8);
-    doc.text('MÉDIA', colX.total, currentY + 8);
-    doc.text('FALTAS', colX.faltas, currentY + 8);
-    doc.text('STATUS', colX.sit, currentY + 8);
+    doc
+      .font('Helvetica')
+      .text('Turma: ', 340, 135, { continued: true })
+      .font('Helvetica-Bold')
+      .text(student.class?.name || 'Não enturmado');
+    doc
+      .font('Helvetica')
+      .text('Turno: ', 340, 150, { continued: true })
+      .font('Helvetica-Bold')
+      .text(student.class?.shift || student.shift || 'N/D');
 
+    // --- CABEÇALHO DA TABELA DE NOTAS ---
+    const periodLabel = periodsCount === 3 ? 'TRI' : 'BIM';
+    const colX =
+      periodsCount === 3
+        ? { disc: 48, periods: [215, 260, 305], avg: 355, faltas: 405, freq: 448, sit: 492 }
+        : { disc: 48, periods: [195, 233, 271, 309], avg: 355, faltas: 405, freq: 448, sit: 492 };
+
+    const drawTableHeader = (y) => {
+      doc.rect(40, y, 515, 25).fillAndStroke('#e2e8f0', '#cbd5e1');
+      doc.fillColor('#0f172a').fontSize(7.5).font('Helvetica-Bold');
+
+      doc.text('DISCIPLINA', colX.disc, y + 8);
+      for (let i = 0; i < periodsCount; i += 1) {
+        doc.text(`${i + 1}º ${periodLabel}`, colX.periods[i], y + 8);
+      }
+      doc.text('MÉDIA', colX.avg, y + 8);
+      doc.text('FALTAS', colX.faltas, y + 8);
+      doc.text('FREQ.', colX.freq, y + 8);
+      doc.text('SITUAÇÃO', colX.sit, y + 8);
+    };
+
+    let tableStartY = 190;
+    let currentY = tableStartY;
+    drawTableHeader(currentY);
     currentY += 25;
-    let isZebra = false;
-    const subjects = Object.keys(reportData).sort();
 
-    if (subjects.length === 0) {
+    let isZebra = false;
+
+    if (consolidatedRows.length === 0) {
       doc.rect(40, currentY, 515, 30).stroke('#e2e8f0');
-      doc.fillColor('#64748b').font('Helvetica').text('Nenhum registro acadêmico consolidado para o ano letivo atual.', 40, currentY + 10, { align: 'center', width: 515 });
+      doc
+        .fillColor('#64748b')
+        .font('Helvetica')
+        .fontSize(9)
+        .text(
+          'Nenhum registro acadêmico consolidado para o ano letivo selecionado.',
+          40,
+          currentY + 10,
+          { align: 'center', width: 515 }
+        );
       currentY += 30;
     } else {
-      subjects.forEach((subName) => {
-        const data = reportData[subName];
-        
-        if (isZebra) doc.rect(40, currentY, 515, 20).fill('#f8fafc');
-        else doc.rect(40, currentY, 515, 20).stroke('#e2e8f0');
-        isZebra = !isZebra;
-
-        doc.fillColor('#0f172a').fontSize(9).font('Helvetica');
-        
-        let situacao = 'Cursando';
-        let sitColor = '#ca8a04'; // Amarelo
-
-        // Regra base: Média dividida por 4. Se tiver 4 bimestres fechados, avalia aprovação.
-        const mediaFinal = (data.total / 4).toFixed(1);
-
-        if (data.b4 > 0) { // Simplificação: se tem nota no 4B, julgamos o final
-           if (mediaFinal >= 6.0) {
-             situacao = 'Aprovado';
-             sitColor = '#16a34a'; // Verde
-           } else {
-             situacao = 'Reprovado';
-             sitColor = '#dc2626'; // Vermelho
-           }
+      consolidatedRows.forEach((row) => {
+        // Quebra de página preventiva caso a grade ultrapasse o limite antes das assinaturas
+        if (currentY > 640) {
+          doc.rect(40, tableStartY, 515, currentY - tableStartY).stroke('#cbd5e1');
+          doc.addPage();
+          tableStartY = 40;
+          currentY = tableStartY;
+          drawTableHeader(currentY);
+          currentY += 25;
+          isZebra = false;
         }
 
-        doc.text(subName.substring(0, 30), colX.disc, currentY + 6);
-        doc.text(data.b1 > 0 ? data.b1.toFixed(1) : '-', colX.b1 + 5, currentY + 6);
-        doc.text(data.b2 > 0 ? data.b2.toFixed(1) : '-', colX.b2 + 5, currentY + 6);
-        doc.text(data.b3 > 0 ? data.b3.toFixed(1) : '-', colX.b3 + 5, currentY + 6);
-        doc.text(data.b4 > 0 ? data.b4.toFixed(1) : '-', colX.b4 + 5, currentY + 6);
-        
-        doc.font('Helvetica-Bold').text(mediaFinal > 0 ? mediaFinal : '-', colX.total + 5, currentY + 6);
-        
-        doc.font('Helvetica').fillColor(data.faltas > 0 ? '#dc2626' : '#0f172a').text(data.faltas.toString(), colX.faltas + 10, currentY + 6);
-        
-        doc.font('Helvetica-Bold').fillColor(sitColor).text(situacao, colX.sit, currentY + 6);
-        
+        if (isZebra) {
+          doc.rect(40, currentY, 515, 20).fill('#f8fafc');
+        } else {
+          doc.rect(40, currentY, 515, 20).stroke('#e2e8f0');
+        }
+        isZebra = !isZebra;
+
+        doc.fillColor('#0f172a').fontSize(8.5).font('Helvetica');
+        doc.text(row.subjectName.substring(0, 26), colX.disc, currentY + 6);
+
+        for (let i = 0; i < periodsCount; i += 1) {
+          const val = row.periodAverages[i];
+          doc.text(val !== null ? val.toFixed(1) : '-', colX.periods[i] + 4, currentY + 6);
+        }
+
+        doc
+          .font('Helvetica-Bold')
+          .text(
+            row.evaluatedPeriodsCount > 0 ? row.annualAverage.toFixed(1) : '-',
+            colX.avg + 4,
+            currentY + 6
+          );
+
+        doc
+          .font('Helvetica')
+          .fillColor(row.absences > 0 ? '#dc2626' : '#0f172a')
+          .text(String(row.absences), colX.faltas + 10, currentY + 6);
+
+        doc
+          .fillColor(row.attendancePercentage < settings.minAttendance ? '#dc2626' : '#0f172a')
+          .text(`${row.attendancePercentage}%`, colX.freq + 2, currentY + 6);
+
+        doc
+          .font('Helvetica-Bold')
+          .fillColor(row.sitColor)
+          .text(row.situacao, colX.sit, currentY + 6);
+
         currentY += 20;
       });
     }
 
-    doc.rect(40, 190, 515, currentY - 190).stroke('#cbd5e1');
-    doc.moveDown(2);
+    doc.rect(40, tableStartY, 515, currentY - tableStartY).stroke('#cbd5e1');
 
     // --- LEGENDA E RESUMO ---
+    if (currentY > 650) {
+      doc.addPage();
+      currentY = 40;
+    }
+
+    const globalFreqPerc =
+      totalClassesGlobal > 0
+        ? Math.round(((totalClassesGlobal - totalAbsencesGlobal) / totalClassesGlobal) * 100)
+        : 100;
+
     doc.fontSize(8).fillColor('#64748b').font('Helvetica');
-    doc.text('* Critério de aprovação adotado: Média final igual ou superior a 6.0 pontos.', 40, currentY + 10);
-    doc.text(`* Total de faltas acumuladas no ano letivo: ${totalAbsencesGlobal} ausências.`, 40, currentY + 20);
+    doc.text(
+      `* Critérios institucionais de aprovação: Média anual mínima de ${settings.minAverage.toFixed(1)} pontos (escala 0 a 10) e frequência mínima de ${settings.minAttendance}%.`,
+      40,
+      currentY + 12
+    );
+    doc.text(
+      `* Frequência global no ano letivo: ${globalFreqPerc}% (${totalAbsencesGlobal} ausência(s) em ${totalClassesGlobal} aula(s) registrada(s)).`,
+      40,
+      currentY + 24
+    );
 
     // --- ASSINATURAS ---
-    const signY = 700;
+    const signY = 705;
     doc.moveTo(80, signY).lineTo(260, signY).stroke('#94a3b8');
     doc.moveTo(330, signY).lineTo(510, signY).stroke('#94a3b8');
 
@@ -189,11 +450,15 @@ exports.generateStudentReportCardPDF = async (req, res, next) => {
     // --- RODAPÉ ---
     doc.fontSize(7).font('Helvetica').fillColor('#94a3b8');
     const emissao = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-    doc.text(`Documento eletrônico gerado em ${emissao} pelo sistema Educação Matrix.`, 40, 780, { align: 'center', width: 515 });
+    doc.text(
+      `Documento eletrônico gerado em ${emissao} pelo sistema Educação Matrix.`,
+      40,
+      780,
+      { align: 'center', width: 515 }
+    );
 
     doc.end();
   } catch (error) {
-    console.error("Erro na geração do PDF:", error);
     next(error);
   }
 };

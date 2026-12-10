@@ -1,17 +1,19 @@
 const { PrismaClient } = require('@prisma/client');
-const { hashPassword } = require('../src/services/authService'); // Puxa seu serviço de senha
+const { hashPassword } = require('../src/services/authService');
 const prisma = new PrismaClient();
 
 async function main() {
   console.log('🔄 Iniciando reset completo do banco de dados Matrix...');
 
-  // 1. Apagar tudo na ordem correta (de baixo para cima nas relações)
+  // 1. Apagar tudo na ordem correta (das tabelas filhas para as tabelas pai)
   console.log('🧹 Limpando dados antigos (Isso pode levar alguns segundos)...');
   
+  await prisma.invoice.deleteMany();
   await prisma.occurrence.deleteMany();
   await prisma.attendance.deleteMany();
   await prisma.grade.deleteMany();
   await prisma.assessment.deleteMany();
+  await prisma.teacherDiarySubmission.deleteMany();
   await prisma.lesson.deleteMany();
   await prisma.teacherClassSubject.deleteMany();
   await prisma.studentObservation.deleteMany();
@@ -29,18 +31,25 @@ async function main() {
   await prisma.institution.deleteMany();
   await prisma.network.deleteMany();
   await prisma.plan.deleteMany();
-  await prisma.teacherDiarySubmission.deleteMany();
 
   // 2. Recriar a conta da Diretoria (Super Admin)
   console.log('👑 Recriando conta da Diretoria (SuperAdmin)...');
   const hashedPassword = await hashPassword('123456'); // A senha inicial será 123456
   
-  await prisma.user.create({
-    data: {
+  await prisma.user.upsert({
+    where: { email: 'mestre@educacaomatrix.com.br' },
+    update: {
       name: 'Diretoria Educação Matrix',
-      email: 'mestre@educacaomatrix.com.br', // O e-mail que você definiu no AppRoutes
       password: hashedPassword,
-      role: 'ADMIN',
+      role: 'SUPER_ADMIN',
+      active: true,
+      forcePasswordChange: false
+    },
+    create: {
+      name: 'Diretoria Educação Matrix',
+      email: 'mestre@educacaomatrix.com.br',
+      password: hashedPassword,
+      role: 'SUPER_ADMIN',
       active: true,
       forcePasswordChange: false
     }

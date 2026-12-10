@@ -10,11 +10,12 @@ datasource db {
 // ==================== ENUMS ====================
 
 enum Role {
+  SUPER_ADMIN
   ADMIN
   SECRETARY
   TEACHER
   STUDENT
-  NETWORK_ADMIN // Perfil Secretaria de Educação
+  NETWORK_ADMIN
 }
 
 enum SubscriptionStatus {
@@ -33,7 +34,7 @@ enum AttendanceStatus {
 
 enum GradeStatus {
   GRADED
-  NOT_TAKEN // Não realizada
+  NOT_TAKEN
 }
 
 enum StudentStatus {
@@ -42,21 +43,18 @@ enum StudentStatus {
   TRANSFERRED
 }
 
-// Tipos de Ocorrências
 enum OccurrenceType {
-  DISCIPLINARY // Indisciplina (brigas, suspensão)
-  HEALTH // Saúde (passou mal)
-  PEDAGOGICAL // Pedagógica
-  OTHER // Outros
+  DISCIPLINARY
+  HEALTH
+  PEDAGOGICAL
+  OTHER
 }
 
-// Tipo de Instituição (Pública ou Privada)
 enum InstitutionType {
   PUBLIC
   PRIVATE
 }
 
-// Novos Enums para o Módulo Financeiro
 enum InvoiceStatus {
   PENDING
   PAID
@@ -92,7 +90,6 @@ model Plan {
   @@map("plans")
 }
 
-// Secretaria de Educação / Prefeituras
 model Network {
   id              Int      @id @default(autoincrement())
   name            String   @db.VarChar(200)
@@ -114,7 +111,7 @@ model Network {
 
 model Institution {
   id        Int             @id @default(autoincrement())
-  networkId Int? // Vínculo com a Secretaria de Educação (Opcional)
+  networkId Int?
   name      String          @db.VarChar(200)
   tradeName String?         @db.VarChar(200)
   document  String?         @db.VarChar(20)
@@ -124,7 +121,7 @@ model Institution {
   city      String?         @db.VarChar(100)
   state     String?         @db.VarChar(2)
   logo      String?         @db.VarChar(500)
-  type      InstitutionType @default(PRIVATE) // Distinção entre escola Pública e Privada
+  type      InstitutionType @default(PRIVATE)
   active    Boolean         @default(true)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
@@ -145,7 +142,7 @@ model Institution {
   studentObservations    StudentObservation[]
   occurrences            Occurrence[]
   subscriptions          Subscription[]
-  invoices               Invoice[] // Relacionamento com o novo módulo financeiro
+  invoices               Invoice[]
   TeacherDiarySubmission TeacherDiarySubmission[]
 
   @@index([networkId])
@@ -175,14 +172,14 @@ model Subscription {
 
 model User {
   id                  Int      @id @default(autoincrement())
-  institutionId       Int? // Opcional para acomodar usuários da Rede/Prefeitura
-  networkId           Int? // ID da Secretaria de Educação (se for NETWORK_ADMIN)
+  institutionId       Int?
+  networkId           Int?
   name                String   @db.VarChar(200)
   email               String   @unique @db.VarChar(200)
   password            String   @db.VarChar(200)
   role                Role     @default(STUDENT)
-  permissions         Json? // Controle de acesso granular da Secretaria
-  forcePasswordChange Boolean  @default(true) // Força troca no primeiro login
+  permissions         Json?
+  forcePasswordChange Boolean  @default(true)
   active              Boolean  @default(true)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
@@ -191,7 +188,7 @@ model User {
   network               Network?     @relation(fields: [networkId], references: [id])
   student               Student?
   teacher               Teacher?
-  registeredOccurrences Occurrence[] 
+  registeredOccurrences Occurrence[]
 
   @@index([institutionId])
   @@index([networkId])
@@ -206,6 +203,8 @@ model Student {
   userId        Int?          @unique
   name          String        @db.VarChar(200)
   enrollment    String        @db.VarChar(50)
+  cpf           String?       @db.VarChar(14)
+  motherName    String?       @db.VarChar(200)
   birthDate     DateTime?     @db.Date
   classId       Int?
   shift         String?       @db.VarChar(20)
@@ -220,10 +219,11 @@ model Student {
   attendances  Attendance[]
   observations StudentObservation[]
   occurrences  Occurrence[]
-  invoices     Invoice[] // Relacionamento com o novo módulo financeiro
+  invoices     Invoice[]
 
   @@unique([institutionId, enrollment])
   @@index([institutionId])
+  @@index([institutionId, cpf])
   @@index([classId])
   @@map("students")
 }
@@ -260,11 +260,11 @@ model TeacherDiarySubmission {
   periodId      Int
   submittedAt   DateTime @default(now())
 
-  institution   Institution    @relation(fields: [institutionId], references: [id], onDelete: Cascade)
-  teacher       Teacher        @relation(fields: [teacherId], references: [id], onDelete: Cascade)
-  class         Class          @relation(fields: [classId], references: [id], onDelete: Cascade)
-  subject       Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
-  period        AcademicPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  institution Institution    @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+  teacher     Teacher        @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  class       Class          @relation(fields: [classId], references: [id], onDelete: Cascade)
+  subject     Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  period      AcademicPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
 
   @@unique([teacherId, classId, subjectId, periodId])
 }
@@ -347,7 +347,7 @@ model AcademicSetting {
   unitsCount      Int      @default(4)
   pointsPerPeriod Decimal  @default(25) @db.Decimal(5, 2)
   minAverage      Decimal  @default(6) @db.Decimal(5, 2)
-  minAttendance   Int      @default(75) // %
+  minAttendance   Int      @default(75)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -361,8 +361,8 @@ model AcademicPeriod {
   id            Int       @id @default(autoincrement())
   institutionId Int
   schoolYear    Int
-  name          String    @db.VarChar(100) // 1º Bimestre, etc.
-  number        Int // 1, 2, 3, 4
+  name          String    @db.VarChar(100)
+  number        Int
   startDate     DateTime  @db.Date
   endDate       DateTime  @db.Date
   isClosed      Boolean   @default(false)
@@ -393,7 +393,7 @@ model Assessment {
   teacherId     Int
   date          DateTime @db.Date
   maxGrade      Decimal  @default(10) @db.Decimal(5, 2)
-  isRecovery    Boolean  @default(false) // Indica se é recuperação
+  isRecovery    Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -417,9 +417,9 @@ model Grade {
   assessmentId  Int
   teacherId     Int
   value         Decimal?    @db.Decimal(5, 2)
-  recoveryGrade Decimal?    @db.Decimal(5, 2) // Recuperação paralela
+  recoveryGrade Decimal?    @db.Decimal(5, 2)
   status        GradeStatus @default(GRADED)
-  observation   String?     @db.Text // Justificativa da nota pelo professor
+  observation   String?     @db.Text
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
@@ -449,7 +449,7 @@ model Lesson {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   status        String?  @default("REALIZADA")
-  
+
   institution Institution    @relation(fields: [institutionId], references: [id])
   teacher     Teacher        @relation(fields: [teacherId], references: [id])
   class       Class          @relation(fields: [classId], references: [id])
@@ -475,7 +475,7 @@ model Attendance {
   teacherId     Int
   status        AttendanceStatus @default(PRESENT)
   justification String?          @db.VarChar(300)
-  observation   String?          @db.Text // Contexto extra
+  observation   String?          @db.Text
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
@@ -537,24 +537,24 @@ model Occurrence {
 // ==================== FINANCEIRO (MENSALIDADES/FATURAS) ====================
 
 model Invoice {
-  id            Int           @id @default(autoincrement())
+  id            Int            @id @default(autoincrement())
   institutionId Int
   studentId     Int
-  title         String        @db.VarChar(200) // Ex: Mensalidade - Março/2026, Taxa de Matrícula
-  description   String?       @db.Text         // Detalhes extras se necessário
-  amount        Decimal       @db.Decimal(10, 2) // Valor bruto original
-  discount      Decimal?      @db.Decimal(10, 2) // Valor do desconto concedido (bolsa, pontualidade)
-  amountPaid    Decimal?      @db.Decimal(10, 2) // Valor efetivamente pago pelo responsável
-  dueDate       DateTime      @db.Date         // Data de Vencimento
-  paidDate      DateTime?     @db.Date         // Data do Pagamento efetivo
-  status        InvoiceStatus @default(PENDING) 
-  paymentMethod PaymentMethod?                   // Pix, Boleto, Cartão (preenchido após o pagamento)
-  
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  title         String         @db.VarChar(200)
+  description   String?        @db.Text
+  amount        Decimal        @db.Decimal(10, 2)
+  discount      Decimal?       @db.Decimal(10, 2)
+  amountPaid    Decimal?       @db.Decimal(10, 2)
+  dueDate       DateTime       @db.Date
+  paidDate      DateTime?      @db.Date
+  status        InvoiceStatus  @default(PENDING)
+  paymentMethod PaymentMethod?
 
-  institution   Institution   @relation(fields: [institutionId], references: [id])
-  student       Student       @relation(fields: [studentId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  institution Institution @relation(fields: [institutionId], references: [id])
+  student     Student     @relation(fields: [studentId], references: [id])
 
   @@index([institutionId, studentId])
   @@index([dueDate])

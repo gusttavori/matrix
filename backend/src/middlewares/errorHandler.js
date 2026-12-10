@@ -1,15 +1,17 @@
-const { AppError } = require('../utils/AppError');
-
 function errorHandler(err, req, res, next) {
+  const isProd = process.env.NODE_ENV === 'production';
+
   console.error('Error caught in errorHandler:', {
     name: err.name,
-    message: err.message,
     code: err.code,
-    stack: process.env.NODE_ENV === 'development' ? err.stack : undefined,
+    statusCode: err.statusCode,
+    message: isProd && !err.isOperational ? 'Internal error' : err.message,
+    stack: !isProd ? err.stack : undefined,
     path: req.path,
     method: req.method
   });
 
+  // Erros operacionais controlados (AppError)
   if (err.isOperational) {
     return res.status(err.statusCode || 400).json({
       success: false,
@@ -17,10 +19,22 @@ function errorHandler(err, req, res, next) {
     });
   }
 
-  // Tratamento seguro para erros do Zod (evita TypeError de map em undefined)
-  if (err.name === 'ZodError' || (err.errors && Array.isArray(err.errors)) || (err.issues && Array.isArray(err.issues))) {
+  // JSON malformado no corpo da requisição
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({
+      success: false,
+      message: 'JSON inválido no corpo da requisição.'
+    });
+  }
+
+  // Erros de validação Zod
+  if (
+    err.name === 'ZodError' ||
+    (err.errors && Array.isArray(err.errors)) ||
+    (err.issues && Array.isArray(err.issues))
+  ) {
     const errorList = err.errors || err.issues || [];
-    const messages = errorList.map(e => e.message || 'Erro de validação').join(', ');
+    const messages = errorList.map((e) => e.message || 'Erro de validação').join(', ');
     return res.status(422).json({
       success: false,
       message: messages || 'Dados inválidos.',
@@ -32,7 +46,7 @@ function errorHandler(err, req, res, next) {
     try {
       const parsed = JSON.parse(err.message);
       if (Array.isArray(parsed)) {
-        const messages = parsed.map(e => e.message || 'Erro').join(', ');
+        const messages = parsed.map((e) => e.message || 'Erro').join(', ');
         return res.status(422).json({
           success: false,
           message: messages,
@@ -44,11 +58,19 @@ function errorHandler(err, req, res, next) {
     }
   }
 
+  // Erros conhecidos do Prisma ORM
   if (err.code === 'P2002') {
-    const field = err.meta?.target?.join(', ') || 'campo';
+    const field = Array.isArray(err.meta?.target) ? err.meta.target.join(', ') : 'campo';
     return res.status(409).json({
       success: false,
       message: `Já existe um registro com este ${field}.`
+    });
+  }
+
+  if (err.code === 'P2003') {
+    return res.status(400).json({
+      success: false,
+      message: 'Referência inválida: um dos registros vinculados não existe.'
     });
   }
 
@@ -59,6 +81,14 @@ function errorHandler(err, req, res, next) {
     });
   }
 
+  if (err.name === 'PrismaClientValidationError') {
+    return res.status(400).json({
+      success: false,
+      message: 'Parâmetros de consulta ou gravação inválidos.'
+    });
+  }
+
+  // Erros de autenticação JWT
   if (err.name === 'JsonWebTokenError') {
     return res.status(401).json({
       success: false,
@@ -75,7 +105,9 @@ function errorHandler(err, req, res, next) {
 
   return res.status(500).json({
     success: false,
-    message: err.message || 'Erro interno do servidor.'
+    message: isProd
+      ? 'Erro interno do servidor.'
+      : err.message || 'Erro interno do servidor.'
   });
 }
 

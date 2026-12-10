@@ -36,22 +36,55 @@ const updateTeacherSchema = z.object({
 });
 
 // --- Students ---
+const optionalDateTransform = z
+  .union([z.string(), z.date(), z.null(), z.undefined()])
+  .transform((val) => {
+    if (!val || val === '') return null;
+    const d = val instanceof Date ? val : new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d;
+  });
+
+const optionalIntTransform = z.preprocess((val) => {
+  if (val === '' || val === null || val === undefined) return null;
+  const parsed = Number(val);
+  return Number.isNaN(parsed) ? val : parsed;
+}, z.number().int().positive('Turma inválida').nullable().optional());
+
 const createStudentSchema = z.object({
   name: z.string().min(3, 'Nome deve ter no mínimo 3 caracteres'),
-  email: z.string().email('E-mail inválido'),
+  email: z
+    .string()
+    .email('E-mail inválido')
+    .optional()
+    .or(z.literal(''))
+    .nullable(),
   enrollment: z.string().min(1, 'Matrícula é obrigatória'),
-  birthDate: z.string().transform(str => new Date(str)),
-  classId: z.number().int().positive('Turma é obrigatória'),
-  shift: z.enum(['Manhã', 'Tarde', 'Noite', 'Integral'])
+  cpf: z.string().max(14, 'CPF inválido').optional().or(z.literal('')).nullable(),
+  motherName: z
+    .string()
+    .min(3, 'Nome da mãe deve ter no mínimo 3 caracteres')
+    .optional()
+    .or(z.literal(''))
+    .nullable(),
+  birthDate: optionalDateTransform.optional(),
+  classId: optionalIntTransform,
+  shift: z.enum(['Manhã', 'Tarde', 'Noite', 'Integral', 'MATUTINO', 'VESPERTINO', 'NOTURNO', 'INTEGRAL']).optional()
 });
 
 const updateStudentSchema = z.object({
   name: z.string().min(3).optional(),
-  enrollment: z.string().optional(),
-  birthDate: z.string().transform(str => new Date(str)).optional(),
-  classId: z.number().int().positive().optional(),
-  shift: z.enum(['Manhã', 'Tarde', 'Noite', 'Integral']).optional(),
-  status: z.enum(['ACTIVE', 'INACTIVE', 'TRANSFERRED', 'GRADUATED']).optional()
+  enrollment: z.string().min(1).optional(),
+  cpf: z.string().max(14, 'CPF inválido').optional().or(z.literal('')).nullable(),
+  motherName: z
+    .string()
+    .min(3, 'Nome da mãe deve ter no mínimo 3 caracteres')
+    .optional()
+    .or(z.literal(''))
+    .nullable(),
+  birthDate: optionalDateTransform.optional(),
+  classId: optionalIntTransform,
+  shift: z.enum(['Manhã', 'Tarde', 'Noite', 'Integral', 'MATUTINO', 'VESPERTINO', 'NOTURNO', 'INTEGRAL']).optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE', 'TRANSFERRED']).optional()
 });
 
 module.exports = {

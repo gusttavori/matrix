@@ -4,41 +4,66 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 
+const { AppError } = require('./utils/AppError');
 const { errorHandler } = require('./middlewares/errorHandler');
 
 const app = express();
 
-// AVISO PARA O RENDER: Confia no proxy para o express-rate-limit funcionar sem erros
+// Confia no proxy reverso (Render / Nginx / Cloudflare) para identificação correta de IP
 app.set('trust proxy', 1);
 
 // 1. CORS
-const allowedOrigins = process.env.NODE_ENV === 'production'
-  ? ['https://educacaomatrix.vercel.app', 'https://educacaomatrix.com.br']
-  : ['http://localhost:5173', 'http://127.0.0.1:5173'];
+const prodOrigins = [
+  'https://educacaomatrix.vercel.app',
+  'https://educacaomatrix.com.br',
+  ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL.trim()] : [])
+];
 
-app.use(cors({
-  origin: function (origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      callback(new Error('Bloqueado pela política de CORS'));
-    }
-  },
-  credentials: true
-}));
+const devOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+
+const allowedOrigins = process.env.NODE_ENV === 'production' ? prodOrigins : devOrigins;
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new AppError('Origem não autorizada pela política de CORS.', 403));
+    },
+    credentials: true
+  })
+);
 
 // 2. Proteção de Cabeçalhos HTTP
 app.use(helmet());
 
-// 3. Limite de Requisições
-const limiter = rateLimit({
+// 3. Limite de Requisições (Geral e Autenticação)
+const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 150,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
   message: { success: false, message: 'Muitas requisições deste IP, tente novamente mais tarde.' }
 });
-app.use('/api/', limiter);
 
-app.use(express.json());
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Muitas tentativas de autenticação. Aguarde 15 minutos antes de tentar novamente.'
+  }
+});
+
+app.use('/api/', apiLimiter);
+app.use('/api/auth/login', authLimiter);
+
+// 4. Parsers com limite explícito contra payloads abusivos
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Rota Base
 app.get('/api/health', (req, res) => {
@@ -46,7 +71,7 @@ app.get('/api/health', (req, res) => {
 });
 
 // ==========================================
-// IMPORTAÇÃO DE ROTAS (100% ATIVAS)
+// IMPORTAÇÃO DE ROTAS
 // ==========================================
 const authRoutes = require('./routes/authRoutes');
 const planRoutes = require('./routes/planRoutes');
@@ -69,7 +94,7 @@ const networkRoutes = require('./routes/networkRoutes');
 const managerRoutes = require('./routes/managerRoutes');
 const secretaryRoutes = require('./routes/secretaryRoutes');
 const pdfRoutes = require('./routes/pdfRoutes');
-const financeRoutes = require('./routes/financeRoutes'); // <-- Nova Rota Financeira
+const financeRoutes = require('./routes/financeRoutes');
 
 // ==========================================
 // APLICAÇÃO DAS ROTAS
@@ -83,6 +108,7 @@ app.use('/api/teachers', teacherRoutes);
 app.use('/api/classes', classRoutes);
 app.use('/api/subjects', subjectRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/reports', pdfRoutes);
 app.use('/api/links', linkRoutes);
 app.use('/api/teacher-panel', teacherPanelRoutes);
 app.use('/api/attendance', attendanceRoutes);
@@ -94,8 +120,12 @@ app.use('/api/student-panel', studentPanelRoutes);
 app.use('/api/network', networkRoutes);
 app.use('/api/manager', managerRoutes);
 app.use('/api/secretaries', secretaryRoutes);
-app.use('/api/reports', pdfRoutes);
-app.use('/api/finance', financeRoutes); // <-- Aplicação do Módulo Financeiro
+app.use('/api/finance', financeRoutes);
+
+// Rota não encontrada para endpoints da API
+app.use('/api/*', (req, res, next) => {
+  next(new AppError(`Rota não encontrada: ${req.method} ${req.originalUrl}`, 404));
+});
 
 // Middleware de erro global
 app.use(errorHandler);

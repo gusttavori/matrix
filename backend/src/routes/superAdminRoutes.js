@@ -1,23 +1,27 @@
 const express = require('express');
 const router = express.Router();
-const { 
-  getMetrics, 
-  createNetwork, 
-  getAllInstitutions, 
-  createInstitution, 
-  updateInstitution, 
-  toggleInstitutionStatus 
+const {
+  getMetrics,
+  getAllNetworks,
+  createNetwork,
+  toggleNetworkStatus,
+  getAllInstitutions,
+  createInstitution,
+  updateInstitution,
+  toggleInstitutionStatus
 } = require('../controllers/superAdminController');
-const { authMiddleware } = require('../middlewares/authMiddleware'); 
+const { authMiddleware } = require('../middlewares/authMiddleware');
 
-// Todas as rotas aqui precisam de autenticação
+// Todas as rotas exigem autenticação
 router.use(authMiddleware);
 
-// Métricas e B2G
+// Métricas e Gestão de Redes (B2G)
 router.get('/metrics', getMetrics);
+router.get('/networks', getAllNetworks);
 router.post('/networks', createNetwork);
+router.patch('/networks/:id/status', toggleNetworkStatus);
 
-// --- NOVAS ROTAS: GESTÃO DE ESCOLAS (CLIENTES) ---
+// Gestão de Escolas (Clientes)
 router.get('/institutions', getAllInstitutions);
 router.post('/institutions', createInstitution);
 router.put('/institutions/:id', updateInstitution);

@@ -1,20 +1,24 @@
 const { AppError } = require('../utils/AppError');
 
 /**
- * Middleware factory que verifica se o usuário tem uma das roles permitidas.
- * Uso: requireRole('ADMIN', 'SECRETARY')
+ * Middleware factory que verifica se o usuário autenticado possui uma das roles permitidas.
+ * Suporta argumentos variados ou array: requireRole('ADMIN', 'SECRETARY') ou requireRole(['ADMIN'])
  */
 function requireRole(...allowedRoles) {
+  const roles = allowedRoles.flat();
+
   return (req, res, next) => {
-    if (!req.userRole) {
+    const currentRole = req.userRole || req.user?.role;
+
+    if (!currentRole) {
       return next(new AppError('Usuário não autenticado.', 401));
     }
 
-    if (!allowedRoles.includes(req.userRole)) {
+    if (!roles.includes(currentRole)) {
       return next(new AppError('Você não tem permissão para acessar este recurso.', 403));
     }
 
-    next();
+    return next();
   };
 }
 

@@ -1,35 +1,23 @@
 const express = require('express');
 const router = express.Router();
 const secretaryController = require('../controllers/secretaryController');
-const jwt = require('jsonwebtoken');
 const { AppError } = require('../utils/AppError');
+const { authMiddleware } = require('../middlewares/authMiddleware');
+const { tenantMiddleware } = require('../middlewares/tenantMiddleware');
+const { requireRole } = require('../middlewares/requireRole');
 
-// 1. Middleware de Autenticação (Garante que o usuário está logado)
-const protect = (req, res, next) => {
-  try {
-    let token = req.headers.authorization;
-    if (!token || !token.startsWith('Bearer ')) throw new AppError('Não autorizado', 401);
-    
-    const decoded = jwt.verify(token.split(' ')[1], process.env.JWT_SECRET);
-    req.user = decoded;
-    req.institutionId = decoded.institutionId;
-    next();
-  } catch (error) { 
-    next(new AppError('Sessão inválida', 401)); 
+const validateSecretaryIdParam = (req, res, next) => {
+  const parsed = parseInt(req.params.id, 10);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    return next(new AppError('ID do secretário inválido.', 400));
   }
+  req.params.id = String(parsed);
+  return next();
 };
 
-// 2. Middleware de Permissão (Garante que APENAS o Diretor acesse)
-const restrictToAdmin = (req, res, next) => {
-  if (!req.user || req.user.role !== 'ADMIN') {
-    return next(new AppError('Acesso negado: Exclusivo para a direção.', 403));
-  }
-  next();
-};
-
-// Aplica as proteções em todas as rotas de secretaria abaixo
-router.use(protect);
-router.use(restrictToAdmin);
+router.use(authMiddleware);
+router.use(tenantMiddleware);
+router.use(requireRole('ADMIN'));
 
 // Rotas principais (Listar e Criar)
 router.route('/')
@@ -38,7 +26,7 @@ router.route('/')
 
 // Rotas com ID (Atualizar e Deletar)
 router.route('/:id')
-  .put(secretaryController.updateSecretary)
-  .delete(secretaryController.deleteSecretary);
+  .put(validateSecretaryIdParam, secretaryController.updateSecretary)
+  .delete(validateSecretaryIdParam, secretaryController.deleteSecretary);
 
 module.exports = router;

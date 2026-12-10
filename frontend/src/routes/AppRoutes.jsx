@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import ProtectedRoute from './ProtectedRoute';
+import Loading from '../components/Loading';
 
 import FirstAccess from '../pages/FirstAccess';
 
@@ -32,7 +33,7 @@ import AcademicAudit from '../pages/admin/AcademicAudit';
 import SecretariesPage from '../pages/admin/SecretariesPage';
 import SettingsPage from '../pages/admin/SettingsPage';
 import SubscriptionPage from '../pages/admin/SubscriptionPage';
-import FinancePage from '../pages/admin/FinancePage'; // <-- IMPORTADO AQUI
+import FinancePage from '../pages/admin/FinancePage';
 
 // Pages - Teacher
 import TeacherDashboard from '../pages/teacher/TeacherDashboard';
@@ -47,33 +48,76 @@ import StudentAttendancePage from '../pages/student/StudentAttendancePage';
 import StudentSubjectsPage from '../pages/student/StudentSubjectsPage';
 
 // Pages - Network (Secretaria B2G)
-import NetworkDashboard from '../pages/network/NetworkDashboard'; 
+import NetworkDashboard from '../pages/network/NetworkDashboard';
 import NetworkSchoolForm from '../pages/network/NetworkSchoolForm';
-import NetworkSchoolDetails from '../pages/network/NetworkSchoolDetails'; 
+import NetworkSchoolDetails from '../pages/network/NetworkSchoolDetails';
+
+const ROLE_DASHBOARDS = {
+  SUPER_ADMIN: '/admin',
+  ADMIN: '/admin',
+  SECRETARY: '/admin',
+  NETWORK_ADMIN: '/rede',
+  TEACHER: '/professor',
+  STUDENT: '/aluno'
+};
 
 function LoginRedirect() {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, loading } = useAuth();
 
-  if (!isAuthenticated) {
+  if (loading) {
+    return <Loading text="Carregando painel..." />;
+  }
+
+  if (!isAuthenticated || !user) {
     return <Navigate to="/login" replace />;
   }
 
-  const dashboards = {
-    ADMIN: '/admin',
-    SECRETARY: '/admin',
-    NETWORK_ADMIN: '/rede', 
-    TEACHER: '/professor',
-    STUDENT: '/aluno'
-  };
+  if (user.forcePasswordChange) {
+    return <Navigate to="/primeiro-acesso" replace />;
+  }
 
-  return <Navigate to={dashboards[user.role] || '/admin'} replace />;
+  return <Navigate to={ROLE_DASHBOARDS[user.role] || '/login'} replace />;
 }
 
-// Componente que decide qual Dashboard exibir
+function GuestOnlyRoute({ children }) {
+  const { isAuthenticated, user, loading } = useAuth();
+
+  if (loading) {
+    return <Loading text="Verificando sessão..." />;
+  }
+
+  if (isAuthenticated && user) {
+    if (user.forcePasswordChange) {
+      return <Navigate to="/primeiro-acesso" replace />;
+    }
+    return <Navigate to={ROLE_DASHBOARDS[user.role] || '/dashboard'} replace />;
+  }
+
+  return children;
+}
+
+function FirstAccessRoute({ children }) {
+  const { isAuthenticated, user, loading } = useAuth();
+
+  if (loading) {
+    return <Loading text="Verificando sessão..." />;
+  }
+
+  if (!isAuthenticated || !user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!user.forcePasswordChange) {
+    return <Navigate to={ROLE_DASHBOARDS[user.role] || '/dashboard'} replace />;
+  }
+
+  return children;
+}
+
 function AdminHome() {
   const { user } = useAuth();
-  
-  if (user?.email === 'mestre@educacaomatrix.com.br') {
+
+  if (user?.role === 'SUPER_ADMIN') {
     return <SuperAdminDashboard />;
   }
   return <AdminDashboard />;
@@ -85,25 +129,67 @@ export default function AppRoutes() {
       <Routes>
         <Route element={<PublicLayout />}>
           <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/cadastro" element={<RegisterPage />} />
+          <Route
+            path="/login"
+            element={
+              <GuestOnlyRoute>
+                <LoginPage />
+              </GuestOnlyRoute>
+            }
+          />
+          <Route
+            path="/cadastro"
+            element={
+              <GuestOnlyRoute>
+                <RegisterPage />
+              </GuestOnlyRoute>
+            }
+          />
           <Route path="/planos" element={<PlansPage />} />
-          <Route path="/primeiro-acesso" element={<FirstAccess />} />
+          <Route
+            path="/primeiro-acesso"
+            element={
+              <FirstAccessRoute>
+                <FirstAccess />
+              </FirstAccessRoute>
+            }
+          />
         </Route>
 
         <Route
           path="/admin"
           element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'SECRETARY']}>
+            <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ADMIN', 'SECRETARY']}>
               <AdminLayout />
             </ProtectedRoute>
           }
         >
           <Route index element={<AdminHome />} />
-          <Route path="institutions" element={<InstitutionsPage />} />
-          <Route path="plans" element={<PlansAdminPage />} />
-          <Route path="redes" element={<NetworkForm />} /> 
-          
+          <Route
+            path="institutions"
+            element={
+              <ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
+                <InstitutionsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="plans"
+            element={
+              <ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
+                <PlansAdminPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="redes"
+            element={
+              <ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
+                <NetworkForm />
+              </ProtectedRoute>
+            }
+          />
+
           <Route path="alunos" element={<StudentsPage />} />
           <Route path="professores" element={<TeachersPage />} />
           <Route path="turmas" element={<ClassesPage />} />
@@ -112,17 +198,27 @@ export default function AppRoutes() {
           <Route path="relatorios" element={<Navigate to="academico" replace />} />
           <Route path="relatorios/academico" element={<AcademicReportPage />} />
           <Route path="auditoria" element={<AcademicAudit />} />
-          
-          <Route path="secretaria" element={<SecretariesPage />} />
-          
-          {/* NOVA ROTA FINANCEIRA AQUI */}
+
+          <Route
+            path="secretaria"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']}>
+                <SecretariesPage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="financeiro" element={<FinancePage />} />
-          
           <Route path="configuracoes" element={<SettingsPage />} />
-          <Route path="assinatura" element={<SubscriptionPage />} />
+          <Route
+            path="assinatura"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']}>
+                <SubscriptionPage />
+              </ProtectedRoute>
+            }
+          />
         </Route>
 
-        {/* NOVA ROTA B2G: SECRETARIA DE EDUCAÇÃO */}
         <Route
           path="/rede"
           element={
@@ -132,8 +228,8 @@ export default function AppRoutes() {
           }
         >
           <Route index element={<NetworkDashboard />} />
-          <Route path="escolas/:id" element={<NetworkSchoolDetails />} /> 
-          <Route path="nova-escola" element={<NetworkSchoolForm />} /> 
+          <Route path="escolas/:id" element={<NetworkSchoolDetails />} />
+          <Route path="nova-escola" element={<NetworkSchoolForm />} />
         </Route>
 
         <Route

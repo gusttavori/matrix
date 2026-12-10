@@ -1,9 +1,15 @@
 const express = require('express');
 const { successResponse } = require('../utils/apiResponse');
+const { AppError } = require('../utils/AppError');
 const prisma = require('../utils/prisma');
 const { authMiddleware } = require('../middlewares/authMiddleware');
 const { requireRole } = require('../middlewares/requireRole');
 const { tenantMiddleware } = require('../middlewares/tenantMiddleware');
+const {
+  getAcademicSettings,
+  calculateSubjectGrades,
+  summarizeAttendances
+} = require('../utils/academicService');
 
 const router = express.Router();
 
@@ -11,55 +17,131 @@ router.use(authMiddleware);
 router.use(tenantMiddleware);
 router.use(requireRole('ADMIN', 'SECRETARY'));
 
+const parseOptionalPositiveInt = (value, label) => {
+  if (value === undefined || value === null || value === '') return undefined;
+  const parsed = parseInt(value, 10);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new AppError(`Parâmetro '${label}' inválido.`, 400);
+  }
+  return parsed;
+};
+
 router.get('/academic', async (req, res, next) => {
   try {
-    const { classId, periodId, schoolYear } = req.query;
-    
-    let studentsQuery = { institutionId: req.institutionId, status: 'ACTIVE' };
-    
-    if (classId) {
-      studentsQuery.classId = parseInt(classId, 10);
-    } else if (schoolYear) {
-      studentsQuery.class = { schoolYear: parseInt(schoolYear, 10) };
+    const institutionId = req.institutionId;
+    const parsedClassId = parseOptionalPositiveInt(req.query.classId, 'classId');
+    const parsedPeriodId = parseOptionalPositiveInt(req.query.periodId, 'periodId');
+    const parsedSchoolYear = parseOptionalPositiveInt(req.query.schoolYear, 'schoolYear');
+
+    let resolvedSchoolYear = parsedSchoolYear;
+
+    if (parsedClassId) {
+      const targetClass = await prisma.class.findFirst({
+        where: { id: parsedClassId, institutionId },
+        select: { id: true, schoolYear: true }
+      });
+      if (!targetClass) {
+        throw new AppError('Turma não encontrada nesta instituição.', 404);
+      }
+      if (!resolvedSchoolYear && targetClass.schoolYear) {
+        resolvedSchoolYear = targetClass.schoolYear;
+      }
+    }
+
+    if (parsedPeriodId) {
+      const targetPeriod = await prisma.academicPeriod.findFirst({
+        where: { id: parsedPeriodId, institutionId },
+        select: { id: true, schoolYear: true }
+      });
+      if (!targetPeriod) {
+        throw new AppError('Período acadêmico não encontrado nesta instituição.', 404);
+      }
+      if (!resolvedSchoolYear && targetPeriod.schoolYear) {
+        resolvedSchoolYear = targetPeriod.schoolYear;
+      }
+    }
+
+    const activeYear = resolvedSchoolYear || new Date().getUTCFullYear();
+    const settings = await getAcademicSettings(institutionId, activeYear);
+
+    const studentsWhere = {
+      institutionId,
+      status: 'ACTIVE'
+    };
+
+    if (parsedClassId) {
+      studentsWhere.classId = parsedClassId;
+    } else if (parsedSchoolYear) {
+      studentsWhere.class = {
+        institutionId,
+        schoolYear: parsedSchoolYear
+      };
+    }
+
+    const gradesWhere = { institutionId };
+    if (parsedPeriodId) {
+      gradesWhere.assessment = { institutionId, periodId: parsedPeriodId };
+    } else if (parsedSchoolYear) {
+      gradesWhere.assessment = { institutionId, period: { schoolYear: parsedSchoolYear } };
+    }
+
+    const attendancesWhere = { institutionId };
+    if (parsedPeriodId) {
+      attendancesWhere.lesson = { institutionId, periodId: parsedPeriodId };
+    } else if (parsedSchoolYear) {
+      attendancesWhere.lesson = { institutionId, period: { schoolYear: parsedSchoolYear } };
     }
 
     const students = await prisma.student.findMany({
-      where: studentsQuery,
-      include: {
-        class: true,
+      where: studentsWhere,
+      select: {
+        id: true,
+        name: true,
+        enrollment: true,
+        class: {
+          select: {
+            id: true,
+            name: true,
+            grade: true
+          }
+        },
         grades: {
-          where: periodId ? { assessment: { periodId: parseInt(periodId, 10) } } : undefined,
-          include: { assessment: true }
+          where: gradesWhere,
+          select: {
+            value: true,
+            recoveryGrade: true,
+            status: true,
+            assessment: {
+              select: {
+                maxGrade: true
+              }
+            }
+          }
         },
         attendances: {
-          where: periodId ? { lesson: { periodId: parseInt(periodId, 10) } } : undefined,
-          include: { lesson: true }
+          where: attendancesWhere,
+          select: {
+            status: true
+          }
         }
       },
       orderBy: [{ classId: 'asc' }, { name: 'asc' }]
     });
 
-    const reportData = students.map(student => {
-      let totalScore = 0;
-      let possibleScore = 0;
-      
-      student.grades.forEach(grade => {
-        if (grade.value !== null && grade.value !== undefined) {
-          totalScore += Number(grade.value) || 0;
-          possibleScore += Number(grade.assessment.maxGrade) || 0;
-        }
-      });
-
-      const average = possibleScore > 0 ? ((totalScore / possibleScore) * 10).toFixed(1) : 0;
-      
-      const totalClasses = student.attendances.length;
-      const presentClasses = student.attendances.filter(a => a.status === 'PRESENT').length;
-      const attendancePerc = totalClasses > 0 ? ((presentClasses / totalClasses) * 100).toFixed(0) : 100;
+    const reportData = students.map((student) => {
+      const gradeStats = calculateSubjectGrades(student.grades, settings.pointsPerPeriod);
+      const attStats = summarizeAttendances(student.attendances);
 
       let status = 'Em Andamento';
-      if (totalClasses > 0 || possibleScore > 0) {
-        if (Number(average) < 6 || Number(attendancePerc) < 75) status = 'Em Risco';
-        else if (Number(average) >= 6 && Number(attendancePerc) >= 75) status = 'Bom Desempenho';
+      if (attStats.totalClasses > 0 || gradeStats.gradedCount > 0) {
+        if (
+          gradeStats.normalizedAverage < settings.minAverage ||
+          attStats.attendancePercentage < settings.minAttendance
+        ) {
+          status = 'Em Risco';
+        } else {
+          status = 'Bom Desempenho';
+        }
       }
 
       return {
@@ -67,14 +149,18 @@ router.get('/academic', async (req, res, next) => {
         name: student.name,
         enrollment: student.enrollment,
         className: student.class ? `${student.class.name} (${student.class.grade})` : 'Sem Turma',
-        average: Number(average),
-        attendancePerc: Number(attendancePerc),
+        average: gradeStats.normalizedAverage,
+        attendancePerc: attStats.attendancePercentage,
+        totalClasses: attStats.totalClasses,
+        absences: attStats.absences,
         status
       };
     });
 
     return successResponse(res, reportData);
-  } catch (error) { next(error); }
+  } catch (error) {
+    next(error);
+  }
 });
 
 module.exports = router;
