@@ -113,7 +113,7 @@ router.get('/class/:classId/overview', async (req, res, next) => {
             where: assessmentFilter,
             select: {
               id: true,
-              title: true,
+              name: true,
               maxGrade: true,
               isRecovery: true,
               periodId: true,
@@ -204,10 +204,15 @@ router.get('/class/:classId/overview', async (req, res, next) => {
         };
       }
 
+      const normalizedAssessments = sub.assessments.map((ass) => ({
+        ...ass,
+        title: ass.name
+      }));
+
       return {
         subjectId: sub.id,
         subjectName: sub.name,
-        assessments: sub.assessments,
+        assessments: normalizedAssessments,
         lessons: sub.lessons,
         studentSummaries
       };
